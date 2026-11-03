@@ -23,4 +23,5 @@ Install automatically:
     scripts/setup_hybrid_continue.sh --yes --write-config  # also write Continue config.yaml
 
 or copy these files into `~/.continue/rules/` and edit the placeholders by hand.
-Existing rules are backed up to `~/.continue/rules/.backup-<timestamp>/`.
+Existing rules are backed up to `~/.continue/.rule-backups/backup-<timestamp>/`
+(outside the rules directory, so backups are never loaded as rules).

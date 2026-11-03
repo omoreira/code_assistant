@@ -83,7 +83,8 @@ The script:
    unless `--analyzer-model`/`--reasoner-model` or `--no-resolve` are given,
 1. fills the rule templates from `templates/continue_rules/` and writes them to
    `~/.continue/rules/` (backing up any files it overwrites to
-   `~/.continue/rules/.backup-<timestamp>/`),
+   `~/.continue/.rule-backups/backup-<timestamp>/` — outside the rules
+   directory, so backups are never loaded as duplicate rules),
 2. creates the metadata data dir (`~/.local/state/ollama_wrappers/` by default),
 3. checks `curl`, `jq`, and whether Ollama is reachable,
 4. with `--write-config`, renders a Continue `config.yaml` (schema `v1`) from the
