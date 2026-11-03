@@ -153,7 +153,9 @@ else
   need_backup=0
   for t in "$TEMPLATES_DIR"/*.md; do [[ -e "$t" ]] || continue; [[ -e "$RULES_DIR/$(basename -- "$t")" ]] && need_backup=1; done
   if (( need_backup )); then
-    BACKUP_DIR="$RULES_DIR/.backup-$(date -u +%Y%m%dT%H%M%SZ)"
+    RULES_BACKUP_ROOT="$(dirname -- "$RULES_DIR")/.rule-backups"
+    mkdir -p -- "$RULES_BACKUP_ROOT"
+    BACKUP_DIR="$RULES_BACKUP_ROOT/backup-$(date -u +%Y%m%dT%H%M%SZ)"
     mkdir -p -- "$BACKUP_DIR"
     for t in "$TEMPLATES_DIR"/*.md; do
       b="$(basename -- "$t")"; [[ -e "$RULES_DIR/$b" ]] && cp -a -- "$RULES_DIR/$b" "$BACKUP_DIR/"
