@@ -12,18 +12,17 @@ button appears and the section is merged into the starterfile on disk.
 
 from __future__ import annotations
 
-import re
-import time
+import sys
 from pathlib import Path
 
 import streamlit as st
 
+from core import activity, job_view
 from core import database_model as db_model
 from core import paths as ui_paths
 from core import pseudocode_model as pm
 from core import repomap_tree as rt
 from core import starterfile_view as sfview
-from core.pipeline_runner import collect_artifacts, start_pipeline
 from core.project_scanner import scan_project_root
 from core.local_path_picker import render_path_picker
 from core.verify import (
@@ -37,8 +36,6 @@ from code_starter.starterfile_builder import StarterfileBuilder
 from views.database_builder import render_database_builder
 from views.pseudocode_builder import render_pseudocode_builder
 from views.repomap_editor import render_repomap_editor
-
-_STAGE_RE = re.compile(r"\[(OK|FAIL)\]\s+(\S+):\s*(.*)")
 
 
 def _init_state() -> None:
@@ -58,7 +55,7 @@ def _init_state() -> None:
     ss.setdefault("sf_pseudocode_src", None)
     ss.setdefault("sf_verified", {})
     ss.setdefault("sf_appended", {})
-    ss.setdefault("starter_run", None)
+    ss.setdefault("starter_job_id", "")
 
 
 def _starterfile_path() -> Path:
@@ -365,23 +362,36 @@ def render() -> None:
             (st.success if ok else st.error)("{}".format(message))
 
         st.divider()
-        st.subheader("Run pipeline")
-        st.caption("Requires `# STATUS: APPROVED`. Runs in a background process.")
-        col_run, col_clear = st.columns(2)
-        if col_run.button("Run pipeline", type="primary"):
+        st.subheader("Create skeleton")
+        st.caption(
+            "Requires `# STATUS: APPROVED`. Creates the REPOMAP directories and "
+            "empty `*.py.pseudo` placeholders — no LLM call. Runs as a detached "
+            "job: you can close the browser and follow progress on the Dashboard."
+        )
+        if st.button("Create skeleton", type="primary"):
+            root = Path(ss.starter_project_root).expanduser()
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(assembled, encoding="utf-8")
-            ss.starter_run = start_pipeline(
-                ui_paths.REPO_ROOT,
-                Path(ss.starter_project_root).expanduser(),
-                ss.starter_file_name,
-                data_dir=ss.sf_paths_data_dir,
-                use_llm=True,
+            job = activity.start_job(
+                "skeleton",
+                "Create skeleton",
+                [
+                    sys.executable,
+                    "-m",
+                    "code_starter.skeleton",
+                    str(root),
+                    "--starterfile",
+                    ss.starter_file_name,
+                ],
+                cwd=str(root),
+                target=str(root),
             )
-        if col_clear.button("Clear run"):
-            ss.starter_run = None
+            ss.starter_job_id = job["id"]
+            st.rerun()
 
-        _render_run(ss)
+        job = activity.read_job(ss.starter_job_id) if ss.get("starter_job_id") else None
+        if job is not None:
+            job_view.render_job(job)
 
 
 def _render_starterfile(text: str) -> None:
@@ -402,41 +412,3 @@ def _render_review_summary(ss) -> None:
     ]
     for column, (label, value) in zip(st.columns(len(counters)), counters):
         column.metric(label, value)
-
-
-def _render_run(ss) -> None:
-    run = ss.get("starter_run")
-    if run is None:
-        return
-    log_box = st.empty()
-    while run.running():
-        log_box.code(run.text() or "starting…", language="text")
-        time.sleep(1)
-    log_box.code(run.text() or "(no output)", language="text")
-
-    if run.returncode == 0:
-        st.success("Pipeline finished successfully.")
-    else:
-        st.error("Pipeline exited with code {}.".format(run.returncode))
-
-    stages = _STAGE_RE.findall(run.text())
-    if stages:
-        st.subheader("Stages")
-        st.table(
-            [
-                {"Stage": name, "Result": result, "Detail": detail}
-                for result, name, detail in stages
-            ]
-        )
-
-    artifacts = collect_artifacts(Path(ss.starter_project_root).expanduser())
-    if artifacts:
-        st.subheader("Report artifacts")
-        for artifact in artifacts:
-            st.markdown("- `{}`".format(artifact))
-            if artifact.suffix == ".txt" or artifact.name.endswith(".md"):
-                with st.expander(artifact.name):
-                    st.code(
-                        artifact.read_text(encoding="utf-8", errors="replace"),
-                        language="text",
-                    )

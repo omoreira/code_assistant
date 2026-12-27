@@ -1,7 +1,6 @@
 # Code Assistant User Manual
 
 Code Assistant is a modular Python toolkit for scaffolding repositories,
-turning research notes into patch plans, applying those plans, generating UI
 and benchmark code, and documenting or refactoring projects. Some modules are
 still in development. Review generated output before using it in a real
 project.
@@ -370,7 +369,7 @@ bash scripts/codeassistant_ui.sh
 ```
 
 The launcher creates/activates the project `venv`, installs dependencies, and
-runs `streamlit run ui/sam_code_app.py` — the port is assigned by the local hub
+runs `streamlit run ui/om_codeassistant_ui.py` — the port is assigned by the local hub
 when it launches this app, and standalone runs use the default 8501. Change the
 port either on the command line or by forwarding options to `streamlit run`:
 

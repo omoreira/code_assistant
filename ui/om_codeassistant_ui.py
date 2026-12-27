@@ -1,16 +1,18 @@
-"""Streamlit UI for the code-assistant toolkit.
+"""Streamlit entrypoint for the code-assistant UI.
 
 Run from the repository root:
 
-    streamlit run ui/sam_code_app.py
+    streamlit run ui/om_codeassistant_ui.py
 
 Or from inside `ui/`:
 
-    streamlit run sam_code_app.py
+    streamlit run om_codeassistant_ui.py
 
 The app wraps the packages under ``src/`` (code_starter, code_converter,
 code_analyzer) and keeps only presentation logic here. Application logic lives
-in ``src/`` per ui/README.md.
+in ``src/`` per ui/README.md. The page list itself comes from :mod:`core.nav`,
+so the sidebar and the dashboard's shortcuts use the same registered
+``st.Page`` objects.
 """
 
 from __future__ import annotations
@@ -29,8 +31,9 @@ for _path in (str(REPO_ROOT / "src"), str(UI_DIR)):
 
 import streamlit as st
 
+from core import nav
 from core.llm import require_ollama
-from views import converter, editor, patcher, starter
+
 
 # --- Branding -------------------------------------------------------------
 ASSETS_DIR = UI_DIR / "assets"
@@ -93,16 +96,10 @@ require_ollama()
 # the navigation items, we hide the built-in menu (position="hidden") and
 # compose the whole sidebar ourselves: header, navigation links, then footer.
 #
-# Every page callable is named `render`, and st.Page infers a page's URL
-# pathname from the callable's __name__ (not from the title) when no url_path
-# is given, so each page needs an explicit, unique url_path — otherwise
-# Streamlit raises "Multiple Pages specified with URL pathname render".
-PAGES = [
-    st.Page(starter.render, title="Starter", icon="🧭", url_path="starter", default=True),
-    st.Page(editor.render, title="Editor", icon="📝", url_path="editor"),
-    st.Page(converter.render, title="Converter", icon="🔄", url_path="converter"),
-    st.Page(patcher.render, title="Assistant", icon="🔍", url_path="patcher"),
-]
+# The page definitions (order, titles, icons, url_paths) live in `core.nav`, so
+# the dashboard's shortcuts reuse the same registered `st.Page` objects and the
+# sidebar stays in sync with the dashboard.
+PAGES = nav.pages()
 
 # `st.navigation` must run before any `st.page_link` so the pages are registered.
 navigation = st.navigation(PAGES, position="hidden")

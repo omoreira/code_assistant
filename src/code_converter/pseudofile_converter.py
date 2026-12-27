@@ -41,14 +41,45 @@ EXTENSION_LANGUAGES = {
 }
 
 
+def _target_suffix(path) -> str:
+    """The suffix that names the target language.
+
+    A placeholder such as ``src/pkg/foo.py.pseudo`` counts as ``.py``: the
+    trailing ``.pseudo`` marks it as pseudocode, not as its language.
+    """
+    text = str(path)
+    if text.lower().endswith(".pseudo"):
+        return Path(text[: -len(".pseudo")]).suffix.lower()
+    return Path(text).suffix.lower()
+
+
+def default_output_path(input_path) -> Path:
+    """Where converted code is written when no output path is given.
+
+    ``foo.py.pseudo`` becomes ``foo.py`` (the placeholder is never touched);
+    any other file is converted in place, as before.
+    """
+    text = str(input_path)
+    if text.lower().endswith(".pseudo"):
+        return Path(text[: -len(".pseudo")])
+    return Path(text)
+
+
 def language_for_path(path) -> str:
-    """Return a prompt-friendly language name for ``path``'s extension.
+    """Return a prompt-friendly language name for ``path``'s target extension.
+
+    ``foo.py.pseudo`` is read as ``.py``. Raises ValueError when there is no
+    target extension (including a bare ``foo.pseudo``) or it is unsupported.
 
     Raises:
         ValueError: if the file has no extension or the extension is unsupported.
     """
-    suffix = Path(path).suffix.lower()
+    suffix = _target_suffix(path)
     if not suffix:
+        if str(path).lower().endswith(".pseudo"):
+            raise ValueError(
+                "Pseudocode placeholder has no target extension: {}".format(path)
+            )
         raise ValueError("File has no extension: {}".format(path))
     try:
         return EXTENSION_LANGUAGES[suffix]
@@ -103,12 +134,18 @@ class PseudofileConverter:
     def convert_file(self, input_path: str, output_path: Optional[str] = None) -> str:
         """Convert one file and return the path that was written.
 
-        When ``output_path`` is omitted the input file is overwritten in place.
+        A ``foo.py.pseudo`` placeholder converts to ``foo.py`` by default and
+        the placeholder itself is never modified. Any other input is overwritten
+        in place when ``output_path`` is omitted.
         """
         source = Path(input_path)
         language = language_for_path(source)
+        destination = Path(output_path) if output_path else default_output_path(source)
+        if str(destination).lower().endswith(".pseudo"):
+            raise ValueError(
+                "Refusing to write code into a .pseudo file: {}".format(destination)
+            )
         code = self.convert(self.read_pseudocode(str(source)), language)
-        destination = Path(output_path) if output_path else source
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(code, encoding="utf-8")
         return str(destination)
@@ -117,9 +154,14 @@ class PseudofileConverter:
 def main(argv=None) -> int:
     """CLI entry point: convert one pseudocode file to real code."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", help="Pseudocode-bearing source file")
     parser.add_argument(
-        "-o", "--output", help="Output path (default: overwrite the input file)"
+        "input",
+        help="Pseudocode-bearing source file (e.g. foo.py or foo.py.pseudo)",
+    )
+    parser.add_argument(
+        "-o",
+        "--output",
+        help="Output path (default: input with .pseudo stripped, else the input file)",
     )
     from shared.llm_config import resolve_llm
 

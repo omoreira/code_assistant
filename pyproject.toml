@@ -55,7 +55,7 @@ assistant-benchmarker = "benchmarker.benchmarker:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["code_starter*", "code_converter*", "code_analyzer*", "code_refractor*", "ui_builder*", "repo_documenter*", "benchmarker*", "shared*", "tools*", "data_handler*", "assistant_contracts*"]
+include = ["code_starter*", "code_converter*", "code_analyzer*", "code_refractor*", "ui_builder*", "repo_documenter*", "benchmarker*", "shared*", "tools*", "data_handler*", "assistant_contracts*", "code_builder*"]
 exclude = ["tests*"]
 
 [tool.black]

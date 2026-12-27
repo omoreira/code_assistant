@@ -17,7 +17,7 @@ Or run Streamlit directly:
 
 ```bash
 python -m pip install -r requirements.txt      # adds streamlit>=1.36
-streamlit run ui/sam_code_app.py
+streamlit run ui/om_codeassistant_ui.py
 ```
 
 The port is not pinned in the repo: when launched by the **local hub**
@@ -26,11 +26,18 @@ The port is not pinned in the repo: when launched by the **local hub**
 you can override on the command line:
 
 ```bash
-streamlit run ui/sam_code_app.py --server.port 8504
+streamlit run ui/om_codeassistant_ui.py --server.port 8504
 ```
 
 ## Pages
 
+- **Dashboard** -- the landing page. Pick a project root, see whether its
+  `starterfile.pseudo` exists and is approved, and read counters for the
+  skeleton it describes (directories, modules, databases, tables). Shortcuts
+  link to the other pages.
+- **Project Assistant** -- a context-aware chat that reads project files and
+  proposes `patch.pseudo` changes, validated with a dry run before you apply
+  them.
 - **Starter** -- build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
   **Verify** button; once it passes, a **Save** button merges it into the file.
@@ -39,24 +46,24 @@ streamlit run ui/sam_code_app.py --server.port 8504
 - **Editor** -- create/edit a pseudocode file and convert it to real code.
 - **Converter** -- `pseudo2code`, `longtext2pseudo`, and JSON assistant
   contract generation from a text/Markdown requirements file and output samples.
-- **Patcher** -- a context-aware chat that reads project files and proposes
-  `patch.pseudo` changes, validated with a dry run before you apply them.
 
-Path fields across these pages include an expandable local filesystem browser
-with clickable breadcrumbs, folder navigation, and an in-folder filter. Click
-an existing file to select it, select the current folder where appropriate, or
-choose a new filename in the current folder. Paths can still be typed directly.
+Every path field is a plain text input with a **📂 Browse…** button beside it
+that opens the system folder/file chooser (`zenity` on GNOME, `kdialog` on KDE,
+or `tkinter`) and fills the field with the chosen path; paths can also be typed
+directly. The helper lives in `ui/core/folder_dialog.py`. On a headless server
+(no `DISPLAY`/`WAYLAND_DISPLAY`) or with `CODE_ASSISTANT_NO_DIALOG=1` the
+button is hidden and only typing is available.
 
 ## Layout
 
 ```text
 ui/
-  app.py               # entrypoint: page config, Ollama gate, sidebar nav
-  core/                # UI helpers (paths, LLM access, verification, pipeline)
-  views/               # one module per page (starter, editor, converter, patcher)
-  workspace/           # default output for generated starterfiles (created on use)
-  .streamlit/config.toml
-  uidesign.pseudo      # design brief used to scaffold this app
+  om_codeassistant_ui.py  # entrypoint: page config, Ollama gate, sidebar nav
+  core/                   # UI helpers (nav registry, paths, LLM access, verification)
+  views/                  # one module per page (dashboard, patcher, starter, editor, converter)
+  workspace/              # default output for generated starterfiles (created on use)
+  assets/                 # branding images
+  uidesign.pseudo         # design brief used to scaffold this app
   requirements.txt
 ```
 
