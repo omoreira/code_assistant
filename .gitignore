@@ -141,7 +141,7 @@ tempfiles/
 temp_*
 *.tmp
 
-# Testing artifacts; keep the code_starter smoke test versioned.
+# Testing artifacts (tests/ is kept local only, not published to the remote)
 .pytest_cache/
 .coverage
 htmlcov/
@@ -149,6 +149,6 @@ FINAL_COMPLETION_REPORT.txt
 SCRIPTS_VERIFICATION.txt
 docs/session-notes-2026-10-10.md
 docs/session-notes-llm-config-centralization.md
-
+tests/
 # Streamlit UI workspace (generated starterfiles)
 ui/workspace/
