@@ -165,7 +165,7 @@ def main(argv=None) -> int:
     )
     from shared.llm_config import resolve_llm
 
-    _llm_defaults = resolve_llm("analysis")  # preserves the previous qwen3:14b default
+    _llm_defaults = resolve_llm("analysis")  # role default from shared.llm_config
     parser.add_argument("--model", default=_llm_defaults.model, help="Ollama model to use")
     parser.add_argument(
         "--endpoint", default=_llm_defaults.base_url, help="Ollama API endpoint"

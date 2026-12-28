@@ -101,7 +101,7 @@ three-level precedence (lowest to highest):
    `.env` (git-ignored) or export them in your shell.
 3. CLI flags / explicit overrides (for example `--model`).
 
-Three roles are resolved: `analysis` (R1 code analysis, default `qwen3:14b`),
+Three roles are resolved: `analysis` (R1 code analysis, default `qwen2.5-coder:14b`),
 `reasoning` (R2 deep reasoning, default `deepseek-r1:14b`), and `generation`
 (code generation, default `deepseek-coder:6.7b`).
 

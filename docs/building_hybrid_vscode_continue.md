@@ -11,7 +11,7 @@ the Continue rule templates, and a setup script.
   makes edits. It can use your usual model (cloud or local).
 - **The local specialists** are two small scripts that call Ollama directly for
   narrow, well-defined jobs:
-  - **R1 — code analysis** (`ask_local_analyzer.sh`, default `qwen3:14b`)
+  - **R1 — code analysis** (`ask_local_analyzer.sh`, default `qwen2.5-coder:14b`)
   - **R2 — deep reasoning** (`ask_local_reasoner.sh`, default `deepseek-r1:14b`)
 - **The rules** (R0–R3 in `~/.continue/rules/`) tell the agent *when* to shell out
   to those wrappers, *how* to read their JSON output, and *what to do on failure*.
@@ -51,7 +51,7 @@ the exit code and the `ok` field instead of parsing prose.
 - **Ollama** installed and running: `ollama serve` (check: `curl -s localhost:11434/api/tags`).
 - Pull the default models (or use your own):
   ```bash
-  ollama pull qwen3:14b        # R1 analyzer default
+  ollama pull qwen2.5-coder:14b  # R1 analyzer default
   ollama pull deepseek-r1:14b  # R2 reasoner default
   ```
 - **curl** and **jq** on `PATH` (the wrappers require both; missing them → exit 3).
@@ -70,7 +70,7 @@ scripts/setup_hybrid_continue.sh --yes
 
 # override explicitly, and also render a Continue config.yaml (models)
 scripts/setup_hybrid_continue.sh --yes \
-  --analyzer-model qwen3:14b \
+  --analyzer-model qwen2.5-coder:14b \
   --reasoner-model deepseek-r1:14b \
   --host http://localhost:11434 \
   --write-config
@@ -153,7 +153,7 @@ Every wrapper call records one metadata-only JSON line (never the question/answe
 never secrets):
 
 ```json
-{"tool":"ask_local_analyzer","model":"qwen3:14b","ok":true,"exit":0,"latency_ms":1234,"ts":"2026-01-01T00:00:00Z"}
+{"tool":"ask_local_analyzer","model":"qwen2.5-coder:14b","ok":true,"exit":0,"latency_ms":1234,"ts":"2026-01-01T00:00:00Z"}
 ```
 
 Summarize it with the viewer:

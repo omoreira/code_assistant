@@ -1,201 +1,198 @@
-"""Assistant (patcher) page: a context-aware chat that reads project files and proposes patches.
+"""Project Assistant page — the local, rule-following assistant in the UI.
 
-The chat is fed a bounded snapshot of user-selected project files. When the
-model proposes edits it must emit a ``patch.pseudo`` block (``#PATCHES`` /
-``#NEW SCRIPTS``). We validate that block with a **dry run** of
-:func:`code_analyzer.patch_file.apply_patch_file` and only apply it after the
-user confirms.
+Backed by :mod:`om_local_assistant`: every question gets an R0 plan first, is
+routed to R1/R2/R3, answered by the configured local model, and every
+``path:line`` the model cites is validated against the project.
+
+Reading is automatic inside the selected root. Nothing in the project changes
+unless the user presses **Apply patch** on a reviewed proposal: the proposal's
+approval hash is shown, checked against the proposal content and recorded in
+``<root>/tmp/om_assistant/changes.jsonl``. A drafted ``.pseudo`` starterfile is
+written to ``<root>/tmp/om_assistant/draft.pseudo`` with ``# STATUS: DRAFT``
+for the user to edit and re-validate.
 """
 
 from __future__ import annotations
 
-import re
-import tempfile
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Any, Dict, Optional
 
 import streamlit as st
 
 from core import paths as ui_paths
-from core.llm import get_llm
 from core.local_path_picker import render_path_picker
+from om_local_assistant import changes
+from om_local_assistant.continuity_spine import ProjectAssistant
+from om_local_assistant.continuity_spine import render as render_result
 
-_TEXT_SUFFIXES = {
-    ".py", ".pyi", ".md", ".txt", ".toml", ".yaml", ".yml", ".json",
-    ".pseudo", ".cfg", ".ini", ".sh", ".js", ".ts", ".tsx", ".jsx",
-    ".css", ".html", ".sql",
-}
-_SKIP_DIRS = {
-    ".git", "venv", ".venv", "__pycache__", "node_modules", "build",
-    "dist", ".mypy_cache", ".pytest_cache", ".streamlit",
-}
-_MAX_FILE_CHARS = 4000
-_MAX_CONTEXT_CHARS = 24000
+
+class _UiClient:
+    """Adapts the UI's configured LLM access (:func:`core.llm.get_llm`) to the assistant."""
+
+    def __init__(self) -> None:
+        self._llms: Dict[str, Any] = {}
+
+    def _llm(self, role: str) -> Any:
+        if role not in self._llms:
+            from core.llm import get_llm
+
+            self._llms[role] = get_llm(role)
+        return self._llms[role]
+
+    def model_for(self, role: str) -> str:
+        try:
+            from shared.llm_config import resolve_llm
+
+            return resolve_llm(role).model
+        except Exception:  # the model name is cosmetic
+            return role
+
+    def call(self, prompt: str, role: str = "analysis") -> str:
+        return self._llm(role).call(prompt)
 
 
 def _init_state() -> None:
     ss = st.session_state
-    ss.setdefault("patcher_root", str(ui_paths.REPO_ROOT))
-    ss.setdefault("patcher_files", [])
-    ss.setdefault("patcher_messages", [])
-    ss.setdefault("patcher_patch", None)
+    ss.setdefault("pa_root", str(ui_paths.REPO_ROOT))
+    ss.setdefault("pa_messages", [])
+    ss.setdefault("pa_proposal", None)
+    ss.setdefault("pa_draft", None)
 
 
-def _list_files(root: Path, limit: int = 500) -> List[str]:
-    files: List[str] = []
-    root = root.resolve()
-    for path in sorted(root.rglob("*")):
-        if any(part in _SKIP_DIRS for part in path.parts):
-            continue
-        if path.is_file() and path.suffix.lower() in _TEXT_SUFFIXES:
-            files.append(str(path.relative_to(root)))
-        if len(files) >= limit:
-            break
-    return files
-
-
-def _build_context(root: Path, relatives: List[str]) -> str:
-    parts: List[str] = []
-    used = 0
-    for relative in relatives:
-        target = (root / relative).resolve()
-        try:
-            text = target.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            continue
-        if len(text) > _MAX_FILE_CHARS:
-            text = text[:_MAX_FILE_CHARS] + "\n…[truncated]"
-        block = "### {}\n```\n{}\n```".format(relative, text)
-        if used + len(block) > _MAX_CONTEXT_CHARS:
-            break
-        parts.append(block)
-        used += len(block)
-    return "\n\n".join(parts)
-
-
-def _system_prompt(root: Path) -> str:
-    return (
-        "You are a precise coding assistant working inside the repository at "
-        "`{}`.\n"
-        "Answer questions about the code. When you propose changes, emit a "
-        "patch.pseudo block with two sections, `#PATCHES` and `#NEW SCRIPTS`. "
-        "Under each, use `## project/relative/path` headers. For existing files "
-        "provide valid unified diff hunks with context; for new files provide "
-        "the complete contents. Do not use Markdown fences around the block. If "
-        "no change is needed, do not emit a patch block.".format(root)
-    )
-
-
-_PATCH_RE = re.compile(r"(#PATCHES.*?)(?=\n#\s|\Z)", re.DOTALL | re.IGNORECASE)
-
-
-def _extract_patch_block(text: str) -> Optional[str]:
-    if not re.search(r"#PATCHES", text, re.IGNORECASE):
-        return None
-    start = re.search(r"^#PATCHES", text, re.MULTILINE | re.IGNORECASE)
-    if not start:
-        return None
-    block = text[start.start():]
-    # Trim a trailing prose paragraph that clearly is not part of the file.
-    return block.strip()
-
-
-def _prepare_patch(patch_text: str, root: str):
-    """Dry-run a patch block; return (patch_text, error, changes, tmp_path)."""
-    tmp = Path(tempfile.mkdtemp()) / "patch.pseudo"
-    tmp.write_text(patch_text, encoding="utf-8")
+def _proposal_dict(proposal: changes.Proposal) -> Dict[str, Any]:
+    text = ""
     try:
-        from code_analyzer.patch_file import apply_patch_file
+        text = Path(proposal.path).read_text(encoding="utf-8")
+    except OSError:
+        text = "(the proposal file could not be read)"
+    return {
+        "path": proposal.path,
+        "short_hash": proposal.short_hash,
+        "changes": list(proposal.changes),
+        "error": proposal.error,
+        "text": text,
+    }
 
-        changes = apply_patch_file(str(tmp), root, dry_run=True)
-        return patch_text, None, changes, str(tmp)
-    except Exception as exc:  # noqa: BLE001 - any parse/apply error is reported
-        return patch_text, str(exc), None, str(tmp)
+
+def _draft_dict(drafted) -> Dict[str, Any]:
+    return {
+        "path": drafted.path,
+        "ok": drafted.ok,
+        "markdown": drafted.validation.get("markdown", ""),
+        "error": drafted.error,
+    }
+
+
+def _render_proposal(ss) -> None:
+    proposal = ss.pa_proposal
+    st.divider()
+    st.subheader("Proposed patch — needs your authorization")
+    st.code(proposal["text"], language="text")
+    if proposal["error"]:
+        st.error("This proposal cannot be applied: {}".format(proposal["error"]))
+        if st.button("Discard proposal"):
+            ss.pa_proposal = None
+            st.rerun()
+        return
+    st.markdown(
+        "Would change: "
+        + (", ".join("`{}`".format(name) for name in proposal["changes"]) or "(nothing)")
+    )
+    st.markdown(
+        "Approval hash: `{}` — it is checked against the proposal content and "
+        "recorded in `tmp/om_assistant/changes.jsonl`.".format(proposal["short_hash"])
+    )
+    col_apply, col_discard = st.columns(2)
+    if col_apply.button("Apply patch", type="primary"):
+        try:
+            changed = changes.approve_and_apply(
+                ss.pa_root, proposal["path"], proposal["short_hash"]
+            )
+        except changes.ChangeError as exc:
+            st.error("Refused: {}".format(exc))
+        else:
+            st.success("Applied: {}".format(", ".join(changed)))
+            ss.pa_proposal = None
+    if col_discard.button("Discard proposal"):
+        ss.pa_proposal = None
+        st.rerun()
+
+
+def _render_draft(ss, root: Path) -> None:
+    draft = ss.pa_draft
+    st.divider()
+    st.subheader("Drafted starterfile")
+    if draft.get("error"):
+        st.error("Draft failed: {}".format(draft["error"]))
+    else:
+        st.markdown("- file: `{}`".format(draft["path"]))
+        st.markdown(
+            "- validation: **{}** (edit the file, set `# STATUS: APPROVED`, then validate again)".format(
+                "valid" if draft["ok"] else "needs work"
+            )
+        )
+        st.markdown(draft["markdown"])
+        if st.button("Validate again"):
+            try:
+                checked = ProjectAssistant(root).validate(draft["path"])
+            except Exception as exc:  # noqa: BLE001 - shown in the UI
+                st.error("Validation failed: {}".format(exc))
+            else:
+                ss.pa_draft = {
+                    "path": draft["path"],
+                    "ok": checked["ok"],
+                    "markdown": checked["markdown"],
+                    "error": "",
+                }
+                st.rerun()
+    if st.button("Close draft"):
+        ss.pa_draft = None
+        st.rerun()
 
 
 def render() -> None:
     _init_state()
     st.header("Project Assistant")
-    st.caption("A context-aware chat that reads project files and proposes patches.")
+    st.caption(
+        "Local, rule-following assistant: plan first (R0), answers with validated "
+        "citations, and changes project code only when you authorize it."
+    )
 
     ss = st.session_state
-    render_path_picker(
-        "Project root", "patcher_root", "directory", str(ui_paths.REPO_ROOT)
-    )
-    root = Path(ss.patcher_root).expanduser()
+    render_path_picker("Project root", "pa_root", "directory", str(ui_paths.REPO_ROOT))
+    root = Path(ss.pa_root).expanduser()
 
-    with st.expander("Context files", expanded=not ss.patcher_messages):
-        if st.button("Scan project for files"):
-            ss.patcher_files = _list_files(root)
-            st.success("Found {} candidate files.".format(len(ss.patcher_files)))
-        ss.patcher_files = st.multiselect(
-            "Files included as context",
-            options=ss.patcher_files,
-            default=ss.patcher_files,
-        )
-
-    for message in ss.patcher_messages:
+    for message in ss.pa_messages:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    if patch := ss.get("patcher_patch"):
-        _render_patch(patch, ss)
+    if ss.get("pa_proposal"):
+        _render_proposal(ss)
+    if ss.get("pa_draft"):
+        _render_draft(ss, root)
 
-    user_text = st.chat_input("Ask about the code or request a patch")
-    if not user_text:
+    with st.expander("Draft a starterfile (.pseudo)"):
+        request = st.text_input("What should the starterfile describe?", key="pa_draft_request")
+        if st.button("Draft starterfile") and request.strip():
+            with st.spinner("Drafting…"):
+                drafted = ProjectAssistant(root, client=_UiClient()).draft(request.strip())
+            ss.pa_draft = _draft_dict(drafted)
+            st.rerun()
+
+    question = st.chat_input("Ask about the project…")
+    if not question:
         return
 
-    ss.patcher_messages.append({"role": "user", "content": user_text})
+    ss.pa_messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
-        st.markdown(user_text)
-
-    context = _build_context(root, ss.patcher_files)
-    history = "\n\n".join(
-        "{role}: {content}".format(**m) for m in ss.patcher_messages
-    )
-    prompt = "{system}\n\nProject files:\n{context}\n\nConversation:\n{history}".format(
-        system=_system_prompt(root), context=context or "(none selected)", history=history
-    )
+        st.markdown(question)
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking…"):
-            try:
-                reply = get_llm("reasoning").call(prompt, temperature=0.2)
-            except Exception as exc:  # noqa: BLE001
-                reply = "⚠️ Request failed: {}".format(exc)
-        st.markdown(reply)
-
-    ss.patcher_messages.append({"role": "assistant", "content": reply})
-    patch_text = _extract_patch_block(reply)
-    if patch_text:
-        ss.patcher_patch = _prepare_patch(patch_text, str(root))
+            result = ProjectAssistant(root, client=_UiClient()).answer(question)
+        text = render_result(result)
+        st.markdown(text)
+        if result.proposal is not None:
+            ss.pa_proposal = _proposal_dict(result.proposal)
+    ss.pa_messages.append({"role": "assistant", "content": text})
     st.rerun()
-
-
-def _render_patch(patch, ss) -> None:
-    patch_text, error, changes, tmp_path = patch
-    st.divider()
-    st.subheader("Proposed patch")
-    st.code(patch_text, language="text")
-    if error:
-        st.error("This patch cannot be applied: {}".format(error))
-        if st.button("Discard patch"):
-            ss.patcher_patch = None
-            st.rerun()
-        return
-    st.write("Would change:")
-    for change in changes or []:
-        st.markdown("- `{}`".format(change))
-    col_apply, col_discard = st.columns(2)
-    if col_apply.button("Apply patch", type="primary"):
-        try:
-            from code_analyzer.patch_file import apply_patch_file
-
-            written = apply_patch_file(tmp_path, str(ss.patcher_root), dry_run=False)
-            st.success("Applied: {}".format(", ".join(written)))
-            ss.patcher_patch = None
-        except Exception as exc:  # noqa: BLE001
-            st.error("Apply failed: {}".format(exc))
-    if col_discard.button("Discard patch"):
-        ss.patcher_patch = None
-        st.rerun()

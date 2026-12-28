@@ -26,7 +26,7 @@ llm:
   provider: "ollama"
   model: "deepseek-coder:6.7b"
   models:
-    analysis: "qwen3:14b"
+    analysis: "qwen2.5-coder:14b"
     reasoning: "deepseek-r1:14b"
     generation: "deepseek-coder:6.7b"
   api_endpoint: "http://localhost:11434"

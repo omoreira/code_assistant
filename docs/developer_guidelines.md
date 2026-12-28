@@ -23,6 +23,7 @@ functional areas are:
 | `benchmarker` | Create `benchmark/benchmark.pseudo` and generate a benchmark harness |
 | `repo_documenter` | Inspect a target repository and write/update docs in its root `docs/` |
 | `data_handler` | Create SQLite database files from generated SQL schemas |
+| `om_local_assistant` | Local, rule-following project assistant: R0 plan first, R1/R2/R3 routing to the configured models, read-only tools (files, `.pseudo` validation, analyzer reports), generated files only in `<root>/tmp/om_assistant`; project edits only through an approval hash (`changes.py`, audit log `changes.jsonl`) |
 | `shared` | Cross-cutting configuration, logging, LLM, and utility services |
 
 Avoid combining the converter and applier: conversion proposes a structured

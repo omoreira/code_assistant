@@ -151,8 +151,10 @@ docs/session-notes-2026-10-10.md
 docs/session-notes-llm-config-centralization.md
 tests/
 # Local-only assistant package (not published to the remote)
-src/om_local_assistant/
+#src/om_local_assistant/
+
 # Streamlit UI workspace (generated starterfiles)
 ui/workspace/
 HANDOFF.md
 CODE_ANALYSIS.md
+src/om_local_assistant/dposys.py

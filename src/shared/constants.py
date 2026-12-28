@@ -54,8 +54,8 @@ DEFAULT_LLM_PROVIDER = "ollama"
 DEFAULT_LLM_MODEL = "deepseek-coder:6.7b"
 
 # Role-based LLM models
-# Code analysis (structure, lint triage, explanation) uses Qwen 3.
-CODE_ANALYSIS_MODEL = "qwen3:14b"
+# Code analysis (structure, lint triage, explanation) uses Qwen2.5-Coder.
+CODE_ANALYSIS_MODEL = "qwen2.5-coder:14b"
 # Reasoning/debugging uses DeepSeek-R1.
 REASONING_MODEL = "deepseek-r1:14b"
 DEFAULT_LLM_ENDPOINT = "http://localhost:11434"
@@ -174,3 +174,5 @@ RETRY_CONFIG = {
     "backoff_factor": 1,
     "status_forcelist": [429, 500, 502, 503, 504],
 }
+
+

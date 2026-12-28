@@ -38,9 +38,15 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
   patches ready/applied); **Show** opens the full-size report overlay
   (`core.report_view`) with the report and its **Code Patches** list. Shortcuts
   link to the other pages.
-- **Project Assistant** -- a context-aware chat that reads project files and
-  proposes `patch.pseudo` changes, validated with a dry run before you apply
-  them.
+- **Project Assistant** -- the local rule-following assistant
+  (`om_local_assistant`): every question gets an R0 plan first, is routed to
+  R1/R2/R3, and every `path:line` it cites is validated against the project.
+  A `patch.pseudo` block in the reply becomes a proposal in
+  `tmp/om_assistant/` — nothing changes until you press **Apply patch** on the
+  reviewed proposal (its approval hash is checked and logged). The
+  **Draft a starterfile (.pseudo)** box writes `tmp/om_assistant/draft.pseudo`
+  with `# STATUS: DRAFT`; edit it, set `# STATUS: APPROVED` and **Validate
+  again**.
 - **Starter** -- build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
   **Verify** button; once it passes, a **Save** button merges it into the file,

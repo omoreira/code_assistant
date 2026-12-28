@@ -10,7 +10,7 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/ollama_common.sh"
 
 TOOL="ask_local_analyzer"
-MODEL="${MODEL:-qwen3:14b}"
+MODEL="${MODEL:-qwen2.5-coder:14b}"
 EMIT_JSON=0
 
 args=()

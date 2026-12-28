@@ -3,7 +3,10 @@ Starts ``python -m code_analyzer.report`` as a detached job
 (:mod:`core.activity`): each ``*.py`` file is analysed (pylint/flake8/bandit,
 AST structure, undefined variables) and, when LLM review is on, files with
 issues get an LLM explanation. Reports land in ``<project_root>/tmp`` as
-``analyzer_report_<ts>.json`` and ``analyzer_report_<ts>.md``.
+``analyzer_report_<ts>.json`` and ``analyzer_report_<ts>.md``. When LLM review
+is on, files with issues get a model review: structured findings validated
+against the project (unverified when the cited path/line does not check out)
+plus the raw reply, kept apart from the tool output.
 
 A ``patch.pseudo`` plan (``<project_root>/patch.pseudo`` by default, or the
 path typed here) is embedded in the report. Nothing is written by default: open

@@ -46,7 +46,7 @@ lists variable *names* only and holds no secrets):
 | Variable | Role | Default |
 |---|---|---|
 | `LLM_MODEL` | global default model | `deepseek-coder:6.7b` |
-| `LLM_ANALYSIS_MODEL` | R1 code analysis | `qwen3:14b` |
+| `LLM_ANALYSIS_MODEL` | R1 code analysis | `qwen2.5-coder:14b` |
 | `LLM_REASONING_MODEL` | R2 deep reasoning | `deepseek-r1:14b` |
 | `LLM_GENERATION_MODEL` | generation | `deepseek-coder:6.7b` |
 | `LLM_PROVIDER`, `LLM_ANALYSIS_PROVIDER`, ... | provider | `ollama` |

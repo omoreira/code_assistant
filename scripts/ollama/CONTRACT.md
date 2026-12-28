@@ -10,7 +10,7 @@ Canonical location: `code_assistant/scripts/ollama/` (this repo). The copies in
 
 ## Files
 - `ollama_common.sh`      - shared library (sourced, not executed)
-- `ask_local_analyzer.sh` - R1 code-analysis wrapper (default model qwen3:14b)
+- `ask_local_analyzer.sh` - R1 code-analysis wrapper (default model qwen2.5-coder:14b)
 - `ask_local_reasoner.sh` - R2 deep-reasoning wrapper (default model deepseek-r1:14b)
 - `ollama_stats.sh`       - summaries of the metadata log
 - `setup_hybrid_continue.sh` - interactive Continue rule/configurator (see repo scripts/)
@@ -35,7 +35,7 @@ Printed to stdout when `--json` is passed (safe escaping via `jq --arg`):
 ```json
 {
   "tool":       "ask_local_analyzer",
-  "model":      "qwen3:14b",
+  "model":      "qwen2.5-coder:14b",
   "question":   "<the focused question>",
   "answer":     "<model response, or empty on error>",
   "ok":         true,
@@ -66,7 +66,7 @@ Each wrapper calls `log_meta` from `ollama_common.sh`, which appends one
 metadata-only JSON line to `$OLLAMA_LOG`:
 
 ```json
-{"tool":"ask_local_analyzer","model":"qwen3:14b","ok":true,"exit":0,"latency_ms":1234,"ts":"..."}
+{"tool":"ask_local_analyzer","model":"qwen2.5-coder:14b","ok":true,"exit":0,"latency_ms":1234,"ts":"..."}
 ```
 
 It records metadata only -- never the question/answer body and never secrets --
