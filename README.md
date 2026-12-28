@@ -252,8 +252,8 @@ For the full command reference, formats, and current limitations, see the
 
 ### Launch the assistant web UI
 
-The assistant ships a Streamlit UI for the Starter, Editor, Converter, and
-Patcher workflows. Start it from the repository root:
+The assistant ships a Streamlit UI for the Starter, Editor, Builder, Analyzer,
+and Patcher workflows. Start it from the repository root:
 
 ```bash
 bash scripts/codeassistant_ui.sh

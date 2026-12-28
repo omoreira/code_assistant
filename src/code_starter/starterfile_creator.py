@@ -20,18 +20,17 @@ from typing import Dict, List, Optional, Tuple
 from collections import OrderedDict
 
 
-BASE_DIRECTORIES = (
-    "docs",
-    "scripts",
-    "config",
-    "ui",
-    "benchmark",
-    "src",
-    "src/tools",
-    "src/shared",
-    "src/data_handler",
-    "src/assistant_contracts",
-)
+try:
+    from shared.constants import DEFAULT_REPO_DIRECTORIES
+except ImportError:  # Support direct-script execution.
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from shared.constants import DEFAULT_REPO_DIRECTORIES
+
+#: Folders pre-created for a new project (single source of truth:
+#: :data:`shared.constants.DEFAULT_REPO_DIRECTORIES`).
+BASE_DIRECTORIES = DEFAULT_REPO_DIRECTORIES
 
 try:
     from .blueprint_renderer import parse_repomap

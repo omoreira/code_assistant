@@ -97,6 +97,18 @@ def verify_pseudocode(text: str) -> Tuple[bool, str]:
     return True, message
 
 
+def verify_pseudocode_file(text: str, name: str = "module.py.pseudo") -> Tuple[bool, str]:
+    """Validate one ``*.py.pseudo`` body (the Editor's file) with the analyzer.
+
+    The Editor edits the *body* of a single placeholder, so it is wrapped in a
+    ``## <file>`` header and checked through :func:`verify_pseudocode`.
+    """
+    if not (text or "").strip():
+        return False, "the file is empty — write the pseudocode body first"
+    body = "## {}\n\n{}".format(name or "module.py.pseudo", text.strip("\n"))
+    return verify_pseudocode(body)
+
+
 def verify_starterfile(path) -> Tuple[bool, str]:
     """Run the full analyzer against a starterfile on disk."""
     target = Path(path)

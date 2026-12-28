@@ -96,7 +96,12 @@ New starterfiles have these sections:
   `ENV_VARS` fields; `ENV_VARS` lists the environment variables (names and
   defaults only -- never secrets) that the generated code expects to read. When
   any `ENV_VARS` are declared, generation writes a `.env.example` at the project
-  root (existing files are never overwritten).
+  root (existing files are never overwritten). A block that has **any** body
+  must declare `INPUT`, `OUTPUT` and `TASK` — a missing one is an **error**
+  (`input-missing`, `output-missing`, `task-missing`); a block with no body at
+  all is an unfilled placeholder and only warns (`pseudocode-empty`). The
+  `## <path>` entry names the placeholder (`src/app.py.pseudo`, or the plain
+  `src/app.py`), and the extension is checked on the code file it builds.
 - `# SPECIFICATIONS` describes editable pseudo files to place into the target
   repository, currently `benchmark/benchmark.pseudo` and `ui/uidesign.pseudo`.
 - `# STATUS: APPROVED` must be present before the pipeline generates code.
@@ -361,7 +366,7 @@ Full guide: [Building a hybrid VS Code with Continue](docs/building_hybrid_vscod
 ## 11. Launch the assistant web UI
 
 The assistant includes a Streamlit interface that wraps the Starter, Editor,
-Converter, and Patcher workflows in a browser UI. Launch it from the repository
+Builder, Analyzer, and Patcher workflows in a browser UI. Launch it from the repository
 root:
 
 ```bash
@@ -382,11 +387,18 @@ Pages:
 
 - **Starter** — build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
-  **Verify** button; once it passes, a **Save** button merges it into the file.
-  The **Review & Run** tab runs the `code_starter` pipeline as a background
-  process and shows a per-stage report.
-- **Editor** — create/edit a pseudocode file and convert it to real code.
-- **Converter** — `pseudo2code` and `longtext2pseudo` tasks.
+  **Verify** button; once it passes, a **Save** button merges it into the file,
+  and **Initialize repo** runs `code_starter.skeleton` as a background job: the
+  default repository folders, the `# REPOMAP` folders, the empty `*.py.pseudo`
+  placeholders and the `# DATABASES` schema files.
+- **Editor** — write one `*.py.pseudo` placeholder. Changes are autosaved,
+  **Undo**/**Redo** step through the edit history, **Verify pseudocode** reports
+  PASS/FAIL, and **Convert to code** converts that single file.
+- **Builder** — detects the placeholders to convert, the default scripts to
+  generate (`scripts/setup.sh`, `scripts/run_<module>.sh`), the `# DATABASES`
+  and the code already built; empty placeholders are warned about and skipped.
+  Trim the lists, then **Build repo** converts the code, generates the scripts
+  and creates the databases; converted placeholders are moved to `tmp/pseudo/`.
 - **Patcher** — a context-aware chat that reads project files and proposes
   `patch.pseudo` changes, validated with a dry run before you apply them.
 

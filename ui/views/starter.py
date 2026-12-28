@@ -1,41 +1,40 @@
-"""Starter page: build a ``starterfile.pseudo`` section by section, then run.
+"""Starter page: create/edit a ``starterfile.pseudo`` and build the skeleton.
 
-Four tabs:
-  1. Roadmap & Paths  -> ``# PATHS`` (root, data_dir) and ``# REPOMAP``
-  2. Databases        -> ``# DATABASES``
-  3. Pseudocode       -> ``# PSEUDOCODE``
-  4. Review & Run     -> revise the assembled file and run the pipeline
+One page, no tabs:
 
-Tabs 1-3 each show a **Verify** button; when the section passes, a **Save**
-button appears and the section is merged into the starterfile on disk.
+1. choose the project root and the starterfile, then create it (a root scan
+   pre-fills ``# REPOMAP``) or load an existing one;
+2. view and edit the **final starterfile** in an editable text area;
+3. **Verify** checks it and reports PASS/FAIL;
+4. **Save** writes it to disk;
+5. **Initialize repo** creates the skeleton as a detached job
+   (:mod:`core.activity`): the repository's default folders plus the
+   ``# REPOMAP`` ones, empty ``*.py.pseudo`` placeholders for every
+   ``# PSEUDOCODE`` entry, and the database schema placeholders.
+
+The placeholders are then filled in via the **Editor** page and converted to
+code on the **Builder** page.
 """
 
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 import streamlit as st
 
+from code_starter.starterfile_builder import StarterfileBuilder, split_sections
 from core import activity, job_view
 from core import database_model as db_model
 from core import paths as ui_paths
 from core import pseudocode_model as pm
 from core import repomap_tree as rt
-from core import starterfile_view as sfview
-from core.project_scanner import scan_project_root
 from core.local_path_picker import render_path_picker
-from core.verify import (
-    verify_databases,
-    verify_paths,
-    verify_pseudocode,
-    verify_repomap,
-    verify_starterfile,
-)
-from code_starter.starterfile_builder import StarterfileBuilder
-from views.database_builder import render_database_builder
-from views.pseudocode_builder import render_pseudocode_builder
-from views.repomap_editor import render_repomap_editor
+from core.project_scanner import scan_project_root
+from core.verify import verify_starterfile
+
+_NONE_TOKENS = {"", "NONE", "EMPTY"}
 
 
 def _init_state() -> None:
@@ -43,18 +42,9 @@ def _init_state() -> None:
     ss.setdefault("starter_mode", "Create new")
     ss.setdefault("starter_project_root", str(ui_paths.WORKSPACE_DIR))
     ss.setdefault("starter_file_name", "starterfile.pseudo")
-    ss.setdefault("sf_paths_root", ".")
-    ss.setdefault("sf_paths_data_dir", "data")
-    ss.setdefault("sf_repomap", "")
-    ss.setdefault("sf_repomap_tree", None)
-    ss.setdefault("sf_databases", "NONE")
-    ss.setdefault("sf_databases_model", None)
-    ss.setdefault("sf_databases_src", None)
-    ss.setdefault("sf_pseudocode", "")
-    ss.setdefault("sf_pseudocode_model", None)
-    ss.setdefault("sf_pseudocode_src", None)
-    ss.setdefault("sf_verified", {})
-    ss.setdefault("sf_appended", {})
+    ss.setdefault("starter_text", "")
+    ss.setdefault("starter_saved_text", None)
+    ss.setdefault("starter_verify_result", None)
     ss.setdefault("starter_job_id", "")
 
 
@@ -65,114 +55,20 @@ def _starterfile_path() -> Path:
     )
 
 
-def _assemble() -> StarterfileBuilder:
-    """Build a builder from the current editor state (no disk read)."""
+def _body(text: str, section: str) -> str:
+    """Section body with ``NONE``/empty normalised to ``""``."""
+    value = split_sections(text).get(section, "")
+    return "" if value.strip().upper() in _NONE_TOKENS else value
+
+
+def _template(repomap: str) -> str:
+    """A fresh starterfile with PATHS, REPOMAP, empty DATABASES/PSEUDOCODE."""
     builder = StarterfileBuilder(_starterfile_path())
-    builder.set_paths(st.session_state.sf_paths_root, st.session_state.sf_paths_data_dir)
-    builder.repomap = st.session_state.sf_repomap
-    builder.databases = st.session_state.sf_databases
-    builder.pseudocode = st.session_state.sf_pseudocode
-    return builder
-
-
-def _merge_into_file(sections) -> Path:
-    """Merge the named sections from editor state into the on-disk starterfile."""
-    path = _starterfile_path()
-    builder = StarterfileBuilder.from_file(path) if path.is_file() else StarterfileBuilder(path)
-    for section in sections:
-        if section == "PATHS":
-            builder.set_paths(
-                st.session_state.sf_paths_root, st.session_state.sf_paths_data_dir
-            )
-        else:
-            builder.set_section(section, st.session_state["sf_" + section.lower()])
-    return builder.write()
-
-
-def _verify_save_row(label, state_key, signature, verify_fn, sections, save_label="Save section") -> None:
-    """Render the Verify button and, once passed, the write-to-disk button."""
-    verified = st.session_state.sf_verified
-    if st.button("Verify", key="verify_" + state_key):
-        ok, message = verify_fn()
-        if ok:
-            verified[state_key] = signature
-            st.success("{}: passed verification — {}".format(label, message))
-        else:
-            verified.pop(state_key, None)
-            st.error("{}: verification failed\n\n{}".format(label, message))
-    if verified.get(state_key) == signature:
-        if st.button(save_label, key="save_" + state_key, type="primary"):
-            path = _merge_into_file(sections)
-            st.session_state.setdefault("sf_appended", {})[state_key] = True
-            st.success("Saved {} to {}".format(label, path))
-
-
-def _verify_roads() -> tuple:
-    ok1, msg1 = verify_paths(
-        st.session_state.sf_paths_root, st.session_state.sf_paths_data_dir
-    )
-    ok2, msg2 = verify_repomap(st.session_state.sf_repomap)
-    if ok1 and ok2:
-        return True, "{}\n{}".format(msg1, msg2)
-    return False, "\n".join(m for ok, m in ((ok1, msg1), (ok2, msg2)) if not ok)
-
-
-def _reset_editor_state(ss) -> None:
-    """Clear the per-section editor fields to their blank defaults."""
-    ss.sf_paths_root = "."
-    ss.sf_paths_data_dir = "data"
-    ss.sf_repomap = ""
-    ss.sf_repomap_tree = None
-    ss.sf_databases = "NONE"
-    ss.sf_databases_model = None
-    ss.sf_pseudocode = ""
-    ss.sf_pseudocode_model = None
-    ss.sf_verified = {}
-    ss.sf_appended = {}
-
-
-def _apply_builder(ss, builder) -> None:
-    """Copy a loaded builder's sections into the editor session state."""
-    ss.sf_paths_root = builder.root
-    ss.sf_paths_data_dir = builder.data_dir
-    ss.sf_repomap = builder.repomap
-    ss.sf_repomap_tree = None  # force the tree editor to reparse
-    ss.sf_databases = builder.databases
-    ss.sf_databases_model = None  # force the databases builder to reparse
-    ss.sf_pseudocode = builder.pseudocode
-    ss.sf_pseudocode_model = None  # force the pseudocode builder to reparse
-    ss.sf_verified = {}
-    ss.sf_appended = {}
-
-
-def _persist_databases() -> None:
-    """Rewrite the on-disk DATABASES section after an edit, once it was appended."""
-    ss = st.session_state
-    if ss.get("sf_appended", {}).get("databases") and _starterfile_path().is_file():
-        _merge_into_file(["DATABASES"])
-
-
-def _persist_pseudocode() -> None:
-    """Rewrite the on-disk PSEUDOCODE section after an edit, once it was appended."""
-    ss = st.session_state
-    if ss.get("sf_appended", {}).get("pseudocode") and _starterfile_path().is_file():
-        _merge_into_file(["PSEUDOCODE"])
-
-
-def _verify_pseudocode_all() -> tuple:
-    """Verify PSEUDOCODE with the analyzer, plus a REPOMAP folder cross-check."""
-    ss = st.session_state
-    ok, message = verify_pseudocode(ss.sf_pseudocode)
-    folders = pm.folders_from_repomap(ss.sf_repomap)
-    orphans = pm.orphan_paths(pm.parse(ss.sf_pseudocode), folders)
-    if orphans:
-        message += "\n" + "\n".join(
-            "WARNING: `structure-orphan-file` — {} is not under any REPOMAP directory".format(
-                path
-            )
-            for path in orphans
-        )
-    return ok, message
+    builder.set_paths(".", "data")
+    builder.repomap = repomap
+    builder.databases = "NONE"
+    builder.pseudocode = "NONE"
+    return builder.render()
 
 
 def _render_create(path: Path, ss) -> None:
@@ -201,9 +97,8 @@ def _render_create(path: Path, ss) -> None:
 
     if scan_clicked:
         tree = scan_project_root(root)
-        ss.sf_repomap = rt.to_text(tree)
-        ss.sf_repomap_tree = None
-        ss.sf_verified = {}
+        ss.starter_text = _template(rt.to_text(tree))
+        ss.starter_verify_result = None
         found = rt.count(tree)
         if found:
             st.success("Found {} director(ies) under {}".format(found, root))
@@ -214,38 +109,87 @@ def _render_create(path: Path, ss) -> None:
         if not root.is_dir():
             st.error("Project root does not exist: {}".format(root))
         else:
-            _reset_editor_state(ss)
-            if not ss.sf_repomap.strip():
-                ss.sf_repomap = rt.to_text(scan_project_root(root))
-            ss.sf_repomap_tree = None
+            if not ss.starter_text.strip():
+                ss.starter_text = _template(rt.to_text(scan_project_root(root)))
             path.parent.mkdir(parents=True, exist_ok=True)
-            _assemble().write()
+            path.write_text(ss.starter_text, encoding="utf-8")
+            ss.starter_saved_text = ss.starter_text
+            ss.starter_verify_result = None
             st.success(
                 "Created {} ({} director(ies) in REPOMAP).".format(
-                    path, rt.count(rt.parse_text(ss.sf_repomap))
+                    path, rt.count(rt.parse_text(_body(ss.starter_text, "REPOMAP")))
                 )
             )
 
 
 def _render_load(path: Path, ss) -> None:
     """Load-existing controls: read an on-disk starterfile into the editor."""
-    st.caption("Load an existing starterfile into the editor.")
+    st.caption("Load an existing starterfile into the editor below.")
     if st.button("Load existing starterfile", key="starter_load"):
         if path.is_file():
-            _apply_builder(ss, StarterfileBuilder.from_file(path))
+            ss.starter_text = path.read_text(encoding="utf-8")
+            ss.starter_saved_text = ss.starter_text
+            ss.starter_verify_result = None
             st.success("Loaded {}".format(path))
         else:
             st.warning("No file at {}".format(path))
 
 
+def _verify_text(text: str, name: str) -> tuple:
+    """Verify the editor text (unsaved edits included) with the full analyzer."""
+    with tempfile.TemporaryDirectory() as tmp:
+        candidate = Path(tmp) / (name or "starterfile.pseudo")
+        candidate.write_text(text, encoding="utf-8")
+        return verify_starterfile(candidate)
+
+
+def _render_counters(text: str) -> None:
+    """Colourful counters summarising the starterfile at a glance."""
+    try:
+        databases = db_model.parse(_body(text, "DATABASES"))
+        modules = pm.parse(_body(text, "PSEUDOCODE"))
+        counters = [
+            ("Directories", rt.count(rt.parse_text(_body(text, "REPOMAP")))),
+            ("Databases", db_model.count(databases)),
+            ("Tables", db_model.count_tables(databases)),
+            ("Modules", pm.count(modules)),
+            ("Functions", pm.count_functions(modules)),
+        ]
+    except Exception:  # noqa: BLE001 - counters are informational only
+        return
+    for column, (label, value) in zip(st.columns(len(counters)), counters):
+        column.metric(label, value)
+
+
+def _start_skeleton(ss, path: Path) -> None:
+    """Start the detached skeleton job for the saved starterfile."""
+    root = Path(ss.starter_project_root).expanduser()
+    job = activity.start_job(
+        "skeleton",
+        "Initialize repo",
+        [
+            sys.executable,
+            "-m",
+            "code_starter.skeleton",
+            str(root),
+            "--starterfile",
+            ss.starter_file_name,
+        ],
+        cwd=str(root),
+        target=str(root),
+    )
+    ss.starter_job_id = job["id"]
+
+
 def render() -> None:
     _init_state()
+    ss = st.session_state
     st.header("Starter")
     st.caption(
-        "Build a starterfile.pseudo one section at a time, then run the pipeline."
+        "Create or edit the starterfile, verify it (PASS/FAIL), save it, then "
+        "run it to create the skeleton: REPOMAP folders and empty `*.py.pseudo` files."
     )
 
-    ss = st.session_state
     mode = st.radio(
         "Start from",
         ["Create new", "Load existing"],
@@ -272,143 +216,57 @@ def render() -> None:
         _render_load(path, ss)
 
     st.divider()
-    tab_paths, tab_db, tab_pseudo, tab_review = st.tabs(
-        ["Roadmap & Paths", "Databases", "Pseudocode", "Review & Run"]
+    st.subheader("Final starterfile")
+    st.caption(
+        "View and edit the file. **Verify** reports PASS/FAIL, **Save** writes it "
+        "to disk, and **Initialize repo** creates the folders, the empty "
+        "`*.py.pseudo` placeholders and the database schema files."
     )
+    st.text_area("starterfile.pseudo", key="starter_text", height=420)
 
-    # -- Tab 1: PATHS + REPOMAP -----------------------------------------
-    with tab_paths:
-        st.text_input(
-            "PATHS root (relative to the starterfile)", key="sf_paths_root"
-        )
-        st.text_input("PATHS data_dir", key="sf_paths_data_dir")
-        st.markdown("**REPOMAP**")
-        render_repomap_editor()
-        _verify_save_row(
-            "Roadmap & Paths",
-            "roads",
-            (ss.sf_paths_root, ss.sf_paths_data_dir, ss.sf_repomap),
-            _verify_roads,
-            ["PATHS", "REPOMAP"],
-        )
+    text = ss.starter_text
+    if text.strip():
+        _render_counters(text)
 
-    # -- Tab 2: DATABASES -----------------------------------------------
-    with tab_db:
-        render_database_builder(on_change=_persist_databases)
-        _verify_save_row(
-            "Databases",
-            "databases",
-            ss.sf_databases,
-            lambda: verify_databases(ss.sf_databases),
-            ["DATABASES"],
-            save_label="Append DATABASES to starterfile",
-        )
-        with st.expander("DATABASES format (reference)"):
-            st.code(
-                "example.db\n"
-                "table 1 name: users\n"
-                "table 1 columns:\n"
-                "- identifier: primary key\n"
-                "- name: display name\n",
-                language="text",
-            )
-
-    # -- Tab 3: PSEUDOCODE ----------------------------------------------
-    with tab_pseudo:
-        render_pseudocode_builder(on_change=_persist_pseudocode)
-        _verify_save_row(
-            "Pseudocode",
-            "pseudocode",
-            ss.sf_pseudocode,
-            _verify_pseudocode_all,
-            ["PSEUDOCODE"],
-            save_label="Append PSEUDOCODE to starterfile",
-        )
-        with st.expander("PSEUDOCODE format (reference)"):
-            st.code(
-                "## src/pkg/module.py\n"
-                "INPUT: what the module reads\n"
-                "OUTPUT: what it produces\n"
-                "TASK: responsibilities and steps\n"
-                "CONDITIONS: constraints and error cases\n"
-                "PREFERENCES: style or library preferences\n"
-                "FUNCTION MODEL:\n"
-                "  - name: score\n"
-                "    kind: math\n"
-                "    formula: sum(values) / len(values)\n",
-                language="text",
-            )
-
-    # -- Tab 4: Review & Run --------------------------------------------
-    with tab_review:
-        path = _starterfile_path()
-        assembled = _assemble().render()
-
-        _render_review_summary(ss)
-        st.markdown(
-            "**Assembled `{}`** — auto-assembled from the sections above.".format(path.name)
-        )
-        _render_starterfile(assembled)
-
-        col_a, col_b = st.columns(2)
-        if col_a.button("Write assembled file"):
+    col_verify, col_save, col_run = st.columns(3)
+    if col_verify.button("Verify", key="starter_verify"):
+        ok, message = _verify_text(text, path.name)
+        ss.starter_verify_result = {"passed": ok, "text": text, "message": message}
+    if col_save.button("Save", key="starter_save"):
+        try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(assembled, encoding="utf-8")
-            st.success("Wrote {}".format(path))
-        if col_b.button("Verify whole file"):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(assembled, encoding="utf-8")
-            ok, message = verify_starterfile(path)
-            (st.success if ok else st.error)("{}".format(message))
+            path.write_text(text, encoding="utf-8")
+            ss.starter_saved_text = text
+            st.success("Saved {}".format(path))
+        except OSError as exc:
+            st.error("Could not save {}: {}".format(path, exc))
 
-        st.divider()
-        st.subheader("Create skeleton")
+    result = ss.starter_verify_result or {}
+    run_ready = (
+        bool(result.get("passed"))
+        and result.get("text") == text
+        and ss.starter_saved_text == text
+        and path.is_file()
+    )
+    if col_run.button(
+        "Initialize repo", key="starter_run", type="primary", disabled=not run_ready
+    ):
+        _start_skeleton(ss, path)
+        st.rerun()
+
+    if result:
+        if result.get("passed"):
+            st.success("PASS — {}".format(result.get("message", "")))
+        else:
+            st.error("FAIL — {}".format(result.get("message", "")))
+    if not run_ready:
         st.caption(
-            "Requires `# STATUS: APPROVED`. Creates the REPOMAP directories and "
-            "empty `*.py.pseudo` placeholders — no LLM call. Runs as a detached "
-            "job: you can close the browser and follow progress on the Dashboard."
+            "**Initialize repo** becomes available after Verify passes and the "
+            "file is saved."
         )
-        if st.button("Create skeleton", type="primary"):
-            root = Path(ss.starter_project_root).expanduser()
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(assembled, encoding="utf-8")
-            job = activity.start_job(
-                "skeleton",
-                "Create skeleton",
-                [
-                    sys.executable,
-                    "-m",
-                    "code_starter.skeleton",
-                    str(root),
-                    "--starterfile",
-                    ss.starter_file_name,
-                ],
-                cwd=str(root),
-                target=str(root),
-            )
-            ss.starter_job_id = job["id"]
-            st.rerun()
 
-        job = activity.read_job(ss.starter_job_id) if ss.get("starter_job_id") else None
-        if job is not None:
-            job_view.render_job(job)
-
-
-def _render_starterfile(text: str) -> None:
-    """Show a starterfile as coloured, read-only HTML for human review."""
-    st.markdown(sfview.CSS + sfview.colorize(text), unsafe_allow_html=True)
-
-
-def _render_review_summary(ss) -> None:
-    """Colourful counters summarising the assembled file at a glance."""
-    databases = db_model.parse(ss.sf_databases)
-    modules = pm.parse(ss.sf_pseudocode)
-    counters = [
-        ("Directories", rt.count(rt.parse_text(ss.sf_repomap))),
-        ("Databases", db_model.count(databases)),
-        ("Tables", db_model.count_tables(databases)),
-        ("Modules", pm.count(modules)),
-        ("Functions", pm.count_functions(modules)),
-    ]
-    for column, (label, value) in zip(st.columns(len(counters)), counters):
-        column.metric(label, value)
+    job = activity.read_job(ss.starter_job_id) if ss.get("starter_job_id") else None
+    if job is not None:
+        st.divider()
+        st.subheader("Skeleton job")
+        job_view.render_job(job)

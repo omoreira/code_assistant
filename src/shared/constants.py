@@ -24,6 +24,31 @@ SHARED_PATHS = [
     "tests"
 ]
 
+#: Canonical folder layout of a repository built by this assistant (the
+#: author's convention: ``docs``, ``ui``, ``assets``, ``data``, ``src`` ...).
+#:
+#: ``code_starter.skeleton`` creates these at **Initialize repo** time, next to
+#: the directories declared in the starterfile's ``# REPOMAP``, so the user only
+#: has to add the ``src``-specific folders. ``assets`` holds static files and
+#: ``data`` is the SQLite data directory (see :data:`DEFAULT_DATA_DIR`).
+#: Virtual-environment folders (``venv``, ``.venv``) are *not* listed here:
+#: ``scripts/setup.sh`` creates them, and ``ui.core.project_scanner`` ignores
+#: them while scanning.
+DEFAULT_REPO_DIRECTORIES = (
+    "docs",
+    "scripts",
+    "config",
+    "ui",
+    "assets",
+    "data",
+    "benchmark",
+    "src",
+    "src/tools",
+    "src/shared",
+    "src/data_handler",
+    "src/assistant_contracts",
+)
+
 # LLM Configuration
 DEFAULT_LLM_PROVIDER = "ollama"
 DEFAULT_LLM_MODEL = "deepseek-coder:6.7b"

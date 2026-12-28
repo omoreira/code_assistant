@@ -1,9 +1,14 @@
 """Create the project skeleton from ``starterfile.pseudo`` — no LLM involved.
 
-The skeleton is:
+**Initialize repo** (the Starter page button, ``python -m code_starter.skeleton``)
+creates:
 
-* the directories listed in ``# REPOMAP``, and
-* one **empty** ``*.py.pseudo`` placeholder per ``# PSEUDOCODE`` entry.
+* the repository's default folders (:data:`shared.constants.DEFAULT_REPO_DIRECTORIES`),
+* the directories listed in ``# REPOMAP``,
+* one **empty** ``*.py.pseudo`` placeholder per ``# PSEUDOCODE`` entry,
+* one SQLite **schema placeholder** per ``# DATABASES`` entry, written to
+  ``src/data_handler/sqlite_schema/<database>.sql``. The ``.db`` files
+  themselves stay the Builder's job.
 
 Filling the placeholders (Editor page) and turning them into real code
 (Builder page: ``code_builder``) are separate steps. Existing directories and
@@ -25,6 +30,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from code_starter.blueprint_renderer import parse_repomap
+from shared.constants import DEFAULT_REPO_DIRECTORIES
 
 ProgressFn = Callable[[str, Optional[int], Optional[int]], None]
 
@@ -88,6 +94,7 @@ class SkeletonResult:
     created_placeholders: List[str] = field(default_factory=list)
     existing_placeholders: List[str] = field(default_factory=list)
     migrated: List[str] = field(default_factory=list)
+    created_schemas: List[str] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
     errors: List[str] = field(default_factory=list)
@@ -104,6 +111,8 @@ class SkeletonResult:
         )
         if self.migrated:
             text += "; migrated {} legacy entry(ies)".format(len(self.migrated))
+        if self.created_schemas:
+            text += "; {} schema file(s)".format(len(self.created_schemas))
         if self.errors:
             text += "; {} error(s)".format(len(self.errors))
         return text
@@ -158,6 +167,27 @@ def create_skeleton(
     if not (repomap.get("directories") or []):
         result.notes.append("REPOMAP lists no directories: nothing to create")
 
+    # -- 1b. repository default folders (author's layout convention) ------
+    report("creating default repository folders")
+    for dir_path in DEFAULT_REPO_DIRECTORIES:
+        full = (root / dir_path).resolve()
+        try:
+            full.relative_to(root)
+        except ValueError:  # pragma: no cover - constants cannot escape root
+            continue
+        if full.is_dir():
+            if str(dir_path) not in result.created_dirs and str(
+                dir_path
+            ) not in result.existing_dirs:
+                result.existing_dirs.append(str(dir_path))
+        elif full.is_file():
+            result.warnings.append(
+                "default folder {} is a file: skipped".format(dir_path)
+            )
+        else:
+            full.mkdir(parents=True, exist_ok=True)
+            result.created_dirs.append(str(dir_path))
+
     # -- 2. empty *.py.pseudo placeholders from PSEUDOCODE ---------------
     try:
         entries = parse_pseudocode_entries(starter)
@@ -198,11 +228,28 @@ def create_skeleton(
                 )
         report("placeholder {}/{}: {}".format(index, total, placeholder_rel), index, total)
 
-    # -- 3. informational: databases are the Builder's job ---------------
+    # -- 3. database schema placeholders from DATABASES -------------------
     databases = _database_count(starter)
     if databases:
+        report("creating database schema files")
+        try:
+            from code_starter.sql_schema_creator import create_schema_files
+
+            written = create_schema_files(starter, root)
+            for path in written:
+                try:
+                    result.created_schemas.append(str(Path(path).relative_to(root)))
+                except ValueError:  # pragma: no cover - written under root
+                    result.created_schemas.append(str(path))
+        except Exception as exc:  # noqa: BLE001 - schema files are best-effort
+            result.warnings.append(
+                "could not create database schema files: {}".format(exc)
+            )
         result.notes.append(
-            "DATABASES declares {} database(s); the Builder creates them".format(databases)
+            "DATABASES declares {} database(s); schema file(s) under "
+            "src/data_handler/sqlite_schema, the Builder creates the .db files".format(
+                databases
+            )
         )
     report("skeleton ready", None, None)
     return result
@@ -237,6 +284,8 @@ def main(argv=None) -> int:
         print("  + dir         {}".format(name), flush=True)
     for name in result.created_placeholders:
         print("  + placeholder {}".format(name), flush=True)
+    for name in result.created_schemas:
+        print("  + schema      {}".format(name), flush=True)
     for name in result.migrated:
         print("  ~ migrated    {}".format(name), flush=True)
     for name in result.existing_placeholders:

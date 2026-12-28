@@ -27,7 +27,6 @@ def pages():
         from views import (
             analyzer,
             builder,
-            converter,
             dashboard,
             editor,
             patcher,
@@ -52,9 +51,6 @@ def pages():
             st.Page(editor.render, title="Editor", icon="📝", url_path="editor"),
             st.Page(builder.render, title="Builder", icon="🔨", url_path="builder"),
             st.Page(analyzer.render, title="Analyzer", icon="🔬", url_path="analyzer"),
-            st.Page(
-                converter.render, title="Converter", icon="🔄", url_path="converter"
-            ),
         ]
     return _PAGES
 

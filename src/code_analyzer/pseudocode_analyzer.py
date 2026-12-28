@@ -37,6 +37,17 @@ REQUIRED_SECTIONS: Tuple[str, ...] = ("REPOMAP", "DATABASES", "PSEUDOCODE")
 #: Bodies that mean "no items in this section".
 _NONE_TOKENS = {"", "NONE", "EMPTY"}
 
+#: Marker suffix of the placeholder files PSEUDOCODE entries name.
+PSEUDO_SUFFIX = ".pseudo"
+
+#: Fields every filled-in PSEUDOCODE entry must declare: (label, tag, phrase).
+#: An entry with *no* body at all is an unfilled placeholder and only warns.
+REQUIRED_PSEUDO_FIELDS: Tuple[Tuple[str, str, str], ...] = (
+    ("TASK", "task-missing", "has no TASK field"),
+    ("INPUT", "input-missing", "has no INPUT field"),
+    ("OUTPUT", "output-missing", "has no OUTPUT field"),
+)
+
 #: Known source-file extensions the generator can produce.
 KNOWN_EXTENSIONS = {
     ".py", ".pyi", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".java",
@@ -233,19 +244,25 @@ class PseudocodeAnalyzer:
         def flush() -> None:
             if current_path is None:
                 return
-            has_task = any(
-                label == "TASK" for label, _, _ in header_fields.get(current_path, [])
-            )
+            labels = {
+                label for label, _, _ in header_fields.get(current_path, [])
+            }
+            has_task = "TASK" in labels
             if not has_task and not body_buffer:
+                # An entry with nothing under its header is an unfilled
+                # placeholder: the Builder warns about it and skips it.
                 self._add(
                     report, "WARNING", current_line, "pseudocode-empty",
                     "PSEUDOCODE entry {!r} has no body or TASK".format(current_path),
                 )
-            elif not has_task:
-                self._add(
-                    report, "WARNING", current_line, "task-missing",
-                    "PSEUDOCODE entry {!r} has no TASK field".format(current_path),
-                )
+                self._check_function_model(report, current_path, current_line, body_buffer)
+                return
+            for field_name, code, message in REQUIRED_PSEUDO_FIELDS:
+                if field_name not in labels:
+                    self._add(
+                        report, "ERROR", current_line, code,
+                        "PSEUDOCODE entry {!r} {}".format(current_path, message),
+                    )
             self._check_function_model(report, current_path, current_line, body_buffer)
 
         for index, text in body:
@@ -281,7 +298,13 @@ class PseudocodeAnalyzer:
                             current_path
                         ),
                     )
-                suffix = Path(current_path).suffix.lower()
+                # PSEUDOCODE entries name the placeholder (``mod.py.pseudo``), so
+                # the trailing ``.pseudo`` marker is stripped before the
+                # extension of the code file it will produce is inspected.
+                probed = current_path
+                if probed.lower().endswith(PSEUDO_SUFFIX):
+                    probed = probed[: -len(PSEUDO_SUFFIX)]
+                suffix = Path(probed).suffix.lower()
                 if not suffix:
                     self._add(
                         report, "WARNING", index + 1, "no-extension",

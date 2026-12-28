@@ -40,12 +40,20 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
   them.
 - **Starter** -- build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
-  **Verify** button; once it passes, a **Save** button merges it into the file.
-  The **Review & Run** tab runs the `code_starter` pipeline as a background
-  process and shows a per-stage report.
-- **Editor** -- create/edit a pseudocode file and convert it to real code.
-- **Converter** -- `pseudo2code`, `longtext2pseudo`, and JSON assistant
-  contract generation from a text/Markdown requirements file and output samples.
+  **Verify** button; once it passes, a **Save** button merges it into the file,
+  and **Initialize repo** runs the `code_starter.skeleton` job as a background
+  process: the repository's default folders
+  (`shared.constants.DEFAULT_REPO_DIRECTORIES`), the `# REPOMAP` folders, empty
+  `*.py.pseudo` placeholders, and the `# DATABASES` schema files.
+- **Editor** -- write one `*.py.pseudo` placeholder. Edits are **autosaved** on
+  change; **Undo**/**Redo** step through the edit history, **Verify pseudocode**
+  reports PASS/FAIL, and **Convert to code** converts that single file.
+- **Builder** -- detect what is left to build (pending placeholders, missing
+  default scripts, `# DATABASES`, already-built code), warn about empty
+  placeholders (auto-skipped), let you trim the lists, then **Build repo** runs
+  `code_builder` as a background job. Converted placeholders are moved to
+  `tmp/pseudo/` for comparison with the generated code.
+- **Analyzer** -- count the Python files and run `code_analyzer.report`.
 
 Every path field is a plain text input with a **📂 Browse…** button beside it
 that opens the system folder/file chooser (`zenity` on GNOME, `kdialog` on KDE,
@@ -60,7 +68,7 @@ button is hidden and only typing is available.
 ui/
   om_codeassistant_ui.py  # entrypoint: page config, Ollama gate, sidebar nav
   core/                   # UI helpers (nav registry, paths, LLM access, verification)
-  views/                  # one module per page (dashboard, patcher, starter, editor, converter)
+  views/                  # one module per page (dashboard, patcher, starter, editor, builder, analyzer)
   workspace/              # default output for generated starterfiles (created on use)
   assets/                 # branding images
   uidesign.pseudo         # design brief used to scaffold this app

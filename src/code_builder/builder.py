@@ -1,8 +1,9 @@
 """Build the real repository from ``*.py.pseudo`` placeholder files.
 
 Starter creates the skeleton (directories plus empty ``foo.py.pseudo`` files).
-This module turns every filled-in placeholder into real code with the injected
-LLM, creates the SQLite databases declared in the starterfile's ``# DATABASES``
+This module turns the selected placeholders into real code with the injected
+LLM, regenerates the default shell scripts (``setup.sh``, ``run_<module>.sh``),
+creates the SQLite databases declared in the starterfile's ``# DATABASES``
 section, and writes a JSON build report under ``<project_root>/tmp``.
 
 Rules:
@@ -11,7 +12,11 @@ Rules:
   ``venv``, ``.git``, ``tmp`` are skipped);
 * ``foo.py.pseudo`` builds ``foo.py``; an existing target is **skipped**, so a
   rerun never clobbers code that was already generated or edited by hand;
+* ``only``/``skip`` restrict the run to the files the user kept in the Builder
+  page's list; excluded placeholders land in :attr:`BuildResult.excluded`;
 * an empty placeholder is reported as a failure without calling the model;
+* a converted placeholder is moved to ``<root>/tmp/pseudo`` so the pseudocode
+  can still be compared with the generated code (``archive=False`` keeps it);
 * one bad file never aborts the build: every failure lands in
   :attr:`BuildResult.failed` and the run continues with the next file.
 """
@@ -19,6 +24,7 @@ Rules:
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -70,6 +76,45 @@ def target_path(placeholder) -> Path:
     return Path(text)
 
 
+def archive_dir(project_root) -> Path:
+    """Where converted placeholders are moved: ``<root>/tmp/pseudo``."""
+    return Path(project_root).expanduser() / "tmp" / "pseudo"
+
+
+def archive_placeholder(placeholder, project_root) -> Path:
+    """Move a converted placeholder under ``<root>/tmp/pseudo`` (relative tree kept)."""
+    root = Path(project_root).expanduser()
+    source = Path(placeholder)
+    try:
+        relative = source.relative_to(root)
+    except ValueError:  # pragma: no cover - placeholders come from a root scan
+        relative = Path(source.name)
+    destination = archive_dir(root) / relative
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(source), str(destination))
+    return destination
+
+
+def src_modules(project_root) -> List[str]:
+    """Module names derived from ``src/code_<module>/`` packages (sorted)."""
+    src = Path(project_root).expanduser() / "src"
+    if not src.is_dir():
+        return []
+    names: List[str] = []
+    for child in sorted(src.iterdir()):
+        if not child.is_dir() or not child.name.startswith("code_"):
+            continue
+        if not (child / "__init__.py").is_file():
+            continue
+        names.append(child.name[len("code_"):])
+    return names
+
+
+def expected_scripts(project_root) -> List[str]:
+    """Shell scripts the Builder can generate: ``setup.sh`` + ``run_<module>.sh``."""
+    return ["setup.sh"] + ["run_{}.sh".format(name) for name in src_modules(project_root)]
+
+
 @dataclass
 class BuildResult:
     """Outcome of one :func:`build_repo` run."""
@@ -78,6 +123,11 @@ class BuildResult:
     converted: List[str] = field(default_factory=list)
     skipped: List[str] = field(default_factory=list)
     failed: List[Dict[str, str]] = field(default_factory=list)
+    excluded: List[str] = field(default_factory=list)
+    archived: List[str] = field(default_factory=list)
+    archive_errors: List[Dict[str, str]] = field(default_factory=list)
+    scripts: List[str] = field(default_factory=list)
+    script_error: str = ""
     databases: List[str] = field(default_factory=list)
     database_error: str = ""
     databases_note: str = ""
@@ -87,12 +137,20 @@ class BuildResult:
 
     @property
     def ok(self) -> bool:
-        return not self.failed and not self.database_error
+        return not self.failed and not self.database_error and not self.script_error
 
     def summary(self) -> str:
         text = "converted {}, skipped {}, failed {}".format(
             len(self.converted), len(self.skipped), len(self.failed)
         )
+        if self.excluded:
+            text += ", excluded {}".format(len(self.excluded))
+        if self.archived:
+            text += ", archived {}".format(len(self.archived))
+        if self.scripts:
+            text += ", scripts {}".format(len(self.scripts))
+        if self.script_error:
+            text += ", script error"
         if self.databases:
             text += ", databases {}".format(len(self.databases))
         if self.database_error:
@@ -107,6 +165,42 @@ def _relative(path: Path, root: Path) -> str:
         return str(Path(path).resolve().relative_to(root.resolve()))
     except ValueError:
         return str(path)
+
+
+def _norm(entry) -> str:
+    """Normalise a project-relative path for ``only``/``skip`` comparisons."""
+    return str(Path(str(entry).replace("\\", "/")))
+
+
+def _build_scripts(root: Path, requested: Optional[List[str]]) -> Tuple[List[str], str]:
+    """Generate the requested shell scripts under ``<root>/scripts``.
+
+    ``requested`` holds script file names (``setup.sh``, ``run_<module>.sh``);
+    ``None`` means every :func:`expected_scripts` entry.
+    """
+    expected = expected_scripts(root)
+    wanted = expected if requested is None else [n for n in expected if n in set(requested)]
+    if not wanted:
+        return [], ""
+    try:
+        from code_starter.scripts_writer import ScriptsWriter
+    except ImportError as exc:  # pragma: no cover - always packaged
+        return [], "scripts_writer unavailable: {}".format(exc)
+    writer = ScriptsWriter(str(root / "scripts"))
+    writer.create_scripts_directory()
+    written: List[str] = []
+    try:
+        if "setup.sh" in wanted:
+            written.append(writer.write_setup_script())
+        for name in wanted:
+            if name.startswith("run_") and name.endswith(".sh"):
+                written.append(writer.write_run_script(name[len("run_"):-len(".sh")]))
+    except Exception as exc:  # noqa: BLE001 - surface as a build failure
+        return (
+            [_relative(Path(p), root) for p in written],
+            "script generation failed: {}".format(exc),
+        )
+    return [_relative(Path(p), root) for p in written], ""
 
 
 def _build_databases(
@@ -159,8 +253,20 @@ def build_repo(
     build_databases: bool = True,
     progress: Optional[ProgressFn] = None,
     report_dir=None,
+    only: Optional[List[str]] = None,
+    skip: Optional[List[str]] = None,
+    scripts: Optional[List[str]] = None,
+    build_scripts: bool = True,
+    archive: bool = True,
 ) -> BuildResult:
-    """Convert every placeholder under ``project_root`` into real code."""
+    """Convert the selected placeholders under ``project_root`` into real code.
+
+    ``only`` restricts the run to the listed placeholders (project-relative
+    paths); ``skip`` excludes them. Both default to "everything". ``scripts``
+    lists the script file names to generate (default: every :func:`expected_scripts`
+    entry); ``build_scripts=False`` skips script generation. A converted
+    placeholder is moved to ``<root>/tmp/pseudo`` (``archive=False`` keeps it).
+    """
     root = Path(project_root).expanduser().resolve()
     result = BuildResult(
         project_root=root, started=datetime.now(timezone.utc).isoformat()
@@ -169,6 +275,9 @@ def build_repo(
     def report(step: str, current: Optional[int] = None, total: Optional[int] = None) -> None:
         if progress is not None:
             progress(step, current, total)
+
+    only_set = None if only is None else {_norm(entry) for entry in only}
+    skip_set = {_norm(entry) for entry in (skip or [])}
 
     placeholders = find_placeholders(root)
     if llm is None:
@@ -186,6 +295,10 @@ def build_repo(
         if target.exists():
             result.skipped.append(rel)
             report("skipped {} (target exists)".format(rel), index, total)
+            continue
+        if _norm(rel) in skip_set or (only_set is not None and _norm(rel) not in only_set):
+            result.excluded.append(rel)
+            report("excluded {}".format(rel), index, total)
             continue
         try:
             text = placeholder.read_text(encoding="utf-8")
@@ -207,6 +320,18 @@ def build_repo(
             continue
         result.converted.append(_relative(Path(written), root))
         report("converted {}".format(rel), index, total)
+        if archive:
+            try:
+                archived = archive_placeholder(placeholder, root)
+                result.archived.append(_relative(archived, root))
+                report("archived {} -> {}".format(rel, _relative(archived, root)), index, total)
+            except OSError as exc:  # archiving must never lose the conversion
+                result.archive_errors.append({"placeholder": rel, "error": str(exc)})
+                report("could not archive {}: {}".format(rel, exc), index, total)
+
+    if build_scripts:
+        report("building scripts", None, None)
+        result.scripts, result.script_error = _build_scripts(root, scripts)
 
     if build_databases:
         report("building databases", None, None)

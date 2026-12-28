@@ -77,6 +77,23 @@ src/
 packages. Add code to them only when the responsibility and shared interface
 are clear; do not use them as miscellaneous catch-all folders.
 
+### Generated repository layout
+
+Repositories built from a starterfile follow the author's convention, kept in
+one place: `shared.constants.DEFAULT_REPO_DIRECTORIES` — `docs`, `scripts`,
+`config`, `ui`, `assets`, `data`, `benchmark`, `src`, `src/tools`,
+`src/shared`, `src/data_handler`, `src/assistant_contracts`.
+
+`code_starter.skeleton` (**Initialize repo** on the Starter page) creates those
+folders plus the `# REPOMAP` ones, the empty `*.py.pseudo` placeholders, and the
+`# DATABASES` schema files under `src/data_handler/sqlite_schema/`.
+Virtual environments (`venv`, `.venv`) are created by `scripts/setup.sh`, never
+by the skeleton, and are skipped by the scanners. The Builder then converts the
+selected placeholders, generates `scripts/setup.sh` plus `scripts/run_<module>.sh`
+(one per `src/code_<module>/` package), creates the `.db` files, and moves each
+converted placeholder to `tmp/pseudo/` so the pseudocode can still be compared
+with the generated code.
+
 
 ## 3. Environment and package layout
 

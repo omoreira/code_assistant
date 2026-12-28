@@ -56,6 +56,32 @@ def main(argv=None) -> int:
     )
     parser.add_argument("--model", default=None, help="Override the generation model")
     parser.add_argument("--endpoint", default=None, help="Override the LLM endpoint")
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Convert only this placeholder (project-relative, repeatable)",
+    )
+    parser.add_argument(
+        "--skip",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help="Exclude this placeholder from the build (repeatable)",
+    )
+    parser.add_argument(
+        "--scripts",
+        action="append",
+        default=None,
+        metavar="NAME",
+        help="Generate only this script, e.g. setup.sh or run_starter.sh (repeatable)",
+    )
+    parser.add_argument(
+        "--no-scripts",
+        action="store_true",
+        help="Do not generate the default shell scripts",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.project_root).expanduser()
@@ -72,14 +98,31 @@ def main(argv=None) -> int:
         data_dir=args.data_dir,
         build_databases=not args.skip_databases,
         progress=_emit,
+        only=args.only,
+        skip=args.skip,
+        scripts=args.scripts,
+        build_scripts=not args.no_scripts,
     )
 
     for name in result.converted:
         print("  converted  {}".format(name), flush=True)
+    for name in result.archived:
+        print(
+            "  archived   {} (placeholder converted, moved to tmp/pseudo)".format(name),
+            flush=True,
+        )
     for name in result.skipped:
         print("  skipped    {} (target already exists)".format(name), flush=True)
+    for name in result.excluded:
+        print("  excluded   {} (not selected)".format(name), flush=True)
+    for item in result.archive_errors:
+        print("  warning    archive {}: {}".format(item["placeholder"], item["error"]), flush=True)
     for item in result.failed:
         print("  FAILED     {}: {}".format(item["placeholder"], item["error"]), flush=True)
+    for name in result.scripts:
+        print("  script     {}".format(name), flush=True)
+    if result.script_error:
+        print("  FAILED     scripts: {}".format(result.script_error), flush=True)
     for name in result.databases:
         print("  database   {}".format(name), flush=True)
     if result.database_error:
