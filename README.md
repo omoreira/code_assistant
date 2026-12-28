@@ -4,21 +4,20 @@ A comprehensive local coding assistant system with modular tools for
 scaffolding repositories, generating code, applying patches, and producing
 documentation.
 
-- **Author/Maintainer/Developer:** Olga Moreira
+- **Author/Maintainer/Developer:** Olga Moreira (the hidden human behind the machine)
 - **License:** MIT
 - **Repository:** https://github.com/omoreira/code_assistant
 - **Objective:** This app aims to provide a local, low-resource coding assistant. Users should create a starter file with a repomap and pseudocode for each script file.
 - **Assistive Tools and LLMs:** This code was developed from author's pseudocode. VS Code Continue (LLM: Claude 3 Haiku) was used to auto-convert developer's pseudocode into Python-based modules in a similar process that this app will offer. For further information, see AI Assistance Disclosure below.
 - **Status:** Manual-auditing of the generated base code (i.e., the human behind the machine is manually auditing each piece of code and documentation generated). Assistant testing phase. This base code is still in the initial phase of development; use with caution!
-- **Last Updated by the Human behind the Machine:** 2026-10-10
-- **Warning:** This code is still in the initial phase of development. Use with caution! The human behind the machine is manually auditing each piece of code and documentation generated. The assistant is still in the testing phase. Some scrips may not work as expected. 
+- **Last Updated by the Human behind the Machine:** 2026-12-28 (Partially audited and tested by the human behind the machine; some scripts may not work as expected.)
+- **Warning:** This code is still in the initial phase of development. Although, the human behind the machine (HBTM) designed and created pseudocode foundartion for this repo, some automatic generated code may have not yet been carefully reviewed. The HBTM will manually audit each piece of code and documentation generated. However, while this code assistant is still in the testing phase, some commits may be only partially audited. This means that some scripts and documentation may have errors or bugs. Meanwhile, the HBTM will continue to audit and test each piece of code to ensure its functionality and reliability. Developers are encouraged to report any issues or bugs they encounter during usage. Use this code at your own risk, and always review the generated code before using it in production environments. The human behind the machine is committed to improving the code assistant and providing updates as necessary. T
 
 ## Overview
 
-Code Assistant is a modular Python project for creating repository scaffolds,
-turning research notes into patch plans, applying patches, and generating UI,
-benchmark, and documentation artifacts. Development is ongoing; treat generated
-code as a draft and review it before use.
+Code Assistant is a modular Python project for creating repository scaffolds, turning research notes into patch plans, applying patches, and generating UI, benchmark, and documentation artifacts. Development is ongoing; treat generated code as a draft and review it before use.
+
+The ideal workflow is to create a starterfile with a repomap and pseudocode for each script file, then run the pipeline to generate the repository. The generated code can be analyzed and patched iteratively.
 
 ### Project context and roadmap
 
