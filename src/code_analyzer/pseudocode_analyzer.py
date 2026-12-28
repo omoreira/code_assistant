@@ -253,7 +253,8 @@ class PseudocodeAnalyzer:
                 # placeholder: the Builder warns about it and skips it.
                 self._add(
                     report, "WARNING", current_line, "pseudocode-empty",
-                    "PSEUDOCODE entry {!r} has no body or TASK".format(current_path),
+                    "PSEUDOCODE entry {!r} is an unfilled placeholder "
+                    "(no body yet)".format(current_path),
                 )
                 self._check_function_model(report, current_path, current_line, body_buffer)
                 return

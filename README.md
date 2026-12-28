@@ -179,7 +179,7 @@ The project root comes from the positional argument; when omitted (direct
 falling back to the current directory.
 Source generation uses the configured Ollama model. On success the starterfile
 is moved to `tmp/` with a timestamp; on failure it is left in place. See
-[user_manual.md](user_manual.md) for the detailed workflow.
+[user_manual.md](docs/user_manual.md) for the detailed workflow.
 
 The renderer can also be run on its own:
 
@@ -247,8 +247,8 @@ assistant-repo-documenter /path/to/repository
 ```
 
 For the full command reference, formats, and current limitations, see the
-[user manual](user_manual.md). For architecture and contribution guidance, see
-[developer guidelines](developer_guidelines.md).
+[user manual](docs/user_manual.md). For architecture and contribution
+guidance, see [developer guidelines](docs/developer_guidelines.md).
 
 ### Launch the assistant web UI
 
@@ -271,6 +271,8 @@ The UI hard-blocks with a message unless a local Ollama server is reachable. See
 ```text
 code_assistant/
 ├── docs/                    # Unified project documentation
+│   ├── user_manual.md
+│   └── developer_guidelines.md
 ├── scripts/                 # Shell helpers and module launchers
 │   └── ollama/              # Hardened Ollama wrappers (hybrid Continue)
 ├── templates/               # Continue hybrid rule templates
@@ -288,8 +290,6 @@ code_assistant/
 │   ├── data_handler/        # SQLite schema and database creation
 │   └── assistant_contracts/ # Reserved support package
 ├── tests/                   # Automated tests
-├── user_manual.md
-├── developer_guidelines.md
 ├── setup.py
 └── pyproject.toml
 ```
@@ -305,7 +305,7 @@ python -m pytest
 The Makefile also provides convenience targets (`make help` lists them).
 Install the development extra to use formatting, linting, typing, and test
 tools. Contribution practices and module boundaries are in
-[developer_guidelines.md](developer_guidelines.md).
+[developer_guidelines.md](docs/developer_guidelines.md).
 
 ## License and Support
 
