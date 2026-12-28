@@ -243,6 +243,49 @@ All entries are prepared and validated before any are written. Keep a version
 control checkpoint and inspect the patch first; successful application writes
 the changed files.
 
+### Entry ids and partial application
+
+Every entry has a stable id, `<SECTION>:<path>` (for example
+`PATCHES:src/app.py` or `NEW SCRIPTS:src/tools/helper.py`). Pass `only=[...]` to
+apply a subset; `plan_entries()` validates every entry without writing and
+reports per-entry errors:
+
+```python
+from code_analyzer import apply_patch_file, plan_entries
+
+for entry in plan_entries("patch.pseudo", "/path/to/repository"):
+    print(entry.id, entry.kind, entry.error or "ready")
+
+changed = apply_patch_file(
+    "patch.pseudo",
+    "/path/to/repository",
+    only=["PATCHES:src/app.py"],
+)
+```
+
+### Review and apply from analyzer reports
+
+The repository analyzer (`python -m code_analyzer.report <project_root>`)
+embeds the project's patch plan as a **Code patches** section: each entry is
+listed with its id, status (`ready`, `applied` or `unavailable`) and its diff
+(or full contents):
+
+- the plan is `<project_root>/patch.pseudo` when it exists, or the path given
+  with `--patch FILE`;
+- by default the report is **review only** — nothing is written to the project;
+- `--apply-patch` applies the whole plan *before* the scan, so the report
+  describes the patched code;
+- a plan that cannot be applied sets `patch_error` in the report (the report is
+  still written) and the command exits with status 1; bad usage exits 2.
+
+In the web UI, **Dashboard → Reports** (and the **Analyzer** page) list the
+reports under `tmp/`. **Show** opens a full-size overlay with the complete
+report and its **Code Patches** list: tick the entries to apply and press
+**Apply selected patches** (each applied entry is marked `applied` in the report
+JSON and Markdown), or **Re-run analysis** to analyse the patched project. The
+**Analyzer** page also takes a patch plan path and an *Apply the patch plan
+before analysis* checkbox for the whole-plan option.
+
 `code_analyzer` currently provides the patch parser and applier. Broader code
 analysis and debugging assistance described as future functionality is not
 implemented as a complete user workflow yet.
@@ -385,6 +428,10 @@ bash scripts/codeassistant_ui.sh -- --server.headless true
 
 Pages:
 
+- **Dashboard** — pick a project root; shows the `starterfile.pseudo` summary,
+  the latest activity jobs and the analyzer reports under `tmp/` — **Show**
+  opens the full-size report overlay with its **Code Patches** list (tick
+  entries and **Apply selected patches**, or **Re-run analysis**).
 - **Starter** — build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
   **Verify** button; once it passes, a **Save** button merges it into the file,
@@ -399,6 +446,10 @@ Pages:
   and the code already built; empty placeholders are warned about and skipped.
   Trim the lists, then **Build repo** converts the code, generates the scripts
   and creates the databases; converted placeholders are moved to `tmp/pseudo/`.
+- **Analyzer** — runs `code_analyzer.report` as a background job (with or
+  without LLM explanation). A `patch.pseudo` plan is embedded in the report;
+  leave *Apply the patch plan before analysis* off to review and apply patches
+  from the report overlay instead.
 - **Patcher** — a context-aware chat that reads project files and proposes
   `patch.pseudo` changes, validated with a dry run before you apply them.
 

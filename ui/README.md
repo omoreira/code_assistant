@@ -33,7 +33,10 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
 
 - **Dashboard** -- the landing page. Pick a project root, see whether its
   `starterfile.pseudo` exists and is approved, and read counters for the
-  skeleton it describes (directories, modules, databases, tables). Shortcuts
+  skeleton it describes (directories, modules, databases, tables). Below, the
+  **Reports** list shows the analyzer reports under `tmp/` (files, errors,
+  patches ready/applied); **Show** opens the full-size report overlay
+  (`core.report_view`) with the report and its **Code Patches** list. Shortcuts
   link to the other pages.
 - **Project Assistant** -- a context-aware chat that reads project files and
   proposes `patch.pseudo` changes, validated with a dry run before you apply
@@ -53,7 +56,15 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
   placeholders (auto-skipped), let you trim the lists, then **Build repo** runs
   `code_builder` as a background job. Converted placeholders are moved to
   `tmp/pseudo/` for comparison with the generated code.
-- **Analyzer** -- count the Python files and run `code_analyzer.report`.
+- **Analyzer** -- count the Python files and run `code_analyzer.report` as a
+  background job (with or without the LLM explanation). A `patch.pseudo` plan
+  (`<root>/patch.pseudo` by default, or the typed path) is embedded in the
+  report as **Code patches**; *Apply the patch plan before analysis* applies the
+  whole plan first. Reports are listed with **Show**, which opens the same
+  overlay: the complete report plus one checkbox per plan entry with a diff
+  preview, **Apply selected patches** (marks the applied entries in the report
+  JSON/Markdown) and **Re-run analysis** (starts a fresh analyzer job). The
+  report list/selection/apply helpers live in `core/reports.py`.
 
 Every path field is a plain text input with a **📂 Browse…** button beside it
 that opens the system folder/file chooser (`zenity` on GNOME, `kdialog` on KDE,

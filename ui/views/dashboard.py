@@ -1,8 +1,10 @@
 """Dashboard page: the landing view of the code-assistant UI.
 
 Reads the project root's ``starterfile.pseudo`` (when it exists), summarises the
-skeleton it describes, and links to the other pages. It only reads: every edit
-belongs to the page that owns that section.
+skeleton it describes, lists the analyzer reports under ``<root>/tmp`` (each with
+a **Show** button opening the full-size report overlay, including the report's
+*Code Patches* list), shows the live activity/GPU panel, and links to the other
+pages. It only reads: every edit belongs to the page that owns that section.
 """
 
 from __future__ import annotations
@@ -16,7 +18,8 @@ from core import database_model as db_model
 from core import gpu, job_view, nav
 from core import paths as ui_paths
 from core import pseudocode_model as pm
-from core import repomap_tree as rt
+from core import report_view, repomap_tree as rt
+from core import reports as reports_core
 from core.local_path_picker import render_path_picker
 
 _STARTERFILE_NAME = "starterfile.pseudo"
@@ -66,6 +69,33 @@ def _shortcuts() -> None:
         column.page_link(page)
 
 
+def _reports(root: Path) -> None:
+    """Analyzer reports under ``<root>/tmp`` with a full-size **Show** overlay."""
+    st.subheader("Reports")
+    files = reports_core.report_files(root)
+    if not files:
+        st.caption(
+            "No analyzer reports yet — run the **Analyzer** page to create one "
+            "under `tmp/`."
+        )
+        return
+    for path in files[:5]:
+        payload = reports_core.load_report(path) or {}
+        info = reports_core.summary(payload)
+        columns = st.columns([5, 1])
+        columns[0].markdown(
+            "`tmp/{}` — {} file(s), {} error(s), {} patch(es) ready, {} applied".format(
+                path.name,
+                info["files"],
+                info["errors"],
+                info["ready"],
+                info["applied"],
+            )
+        )
+        if columns[1].button("Show", key="dash_show_{}".format(path.stem)):
+            report_view.show_report_dialog(str(path))
+
+
 def _summary(builder: StarterfileBuilder) -> None:
     """Counters for the skeleton the starterfile describes."""
     repomap = rt.parse_text(builder.repomap)
@@ -84,6 +114,7 @@ def _summary(builder: StarterfileBuilder) -> None:
 def render() -> None:
     _init_state()
     st.header("Dashboard")
+    report_view.render_flash()
     st.caption(
         "Pick the project root, check its starterfile, then jump to a page. "
         "The starterfile describes a repository skeleton; each module is "
@@ -121,6 +152,9 @@ def render() -> None:
         _summary(builder)
 
     st.divider()
+    if root.is_dir():
+        _reports(root)
+        st.divider()
     _live_activity()
     st.divider()
     _shortcuts()

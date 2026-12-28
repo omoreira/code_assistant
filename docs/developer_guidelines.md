@@ -16,7 +16,7 @@ functional areas are:
 | --- | --- |
 | `code_starter` | Define a starterfile, create a repository structure, create SQLite databases, generate source files, and orchestrate the end-to-end pipeline |
 | `code_converter` | Convert research notes into `patch.pseudo`, build JSON assistant contracts, and convert pseudofiles |
-| `code_analyzer` | Parse/apply `#PATCHES` and create `#NEW SCRIPTS` entries, and analyze a starterfile before generation |
+| `code_analyzer` | Parse/apply `#PATCHES` and create `#NEW SCRIPTS` entries, embed a patch plan in analyzer reports, and analyze a starterfile before generation |
 | `code_refractor` | Verify and perform structural path/module changes |
 | `ui_builder` | Create `ui/uidesign.pseudo` and generate a UI in a target repository |
 | `benchmarker` | Create `benchmark/benchmark.pseudo` and generate a benchmark harness |
@@ -184,7 +184,14 @@ expects source files to be empty before conversion. Sections whose body is
 chunks through an injected LLM interface, and asks for `#PATCHES` plus
 `#NEW SCRIPTS`. `code_analyzer.patch_file` validates paths and diffs before it
 writes any entry. Patch application rejects path traversal and refuses to
-overwrite files designated as new scripts.
+overwrite files designated as new scripts. Every entry has a stable id,
+`<SECTION>:<path>` (for example `PATCHES:src/app.py`), so
+`apply_patch_file(..., only=[ids])` applies a subset and `plan_entries(...)`
+validates the whole plan without writing. The repository analyzer
+(`code_analyzer.report`) embeds the project's plan as a *Code patches* section
+(review-only unless `--apply-patch` is given); the UI reads those reports
+through `ui/core/reports.py` and applies the entries ticked in the report
+overlay (`ui/core/report_view.py`).
 
 ### UI, benchmark, and documentation
 

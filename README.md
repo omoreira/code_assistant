@@ -43,10 +43,20 @@ part of the current release.
   single code-devoided file into real code for its extension. It can also
   produce a JSON assistant contract from a text/Markdown requirements file and
   output examples in a directory.
+- **`code_builder`** turns the `*.py.pseudo` placeholders created by the
+  skeleton into real code, regenerates the shell scripts, creates the
+  `# DATABASES` schemas, and archives each converted placeholder under
+  `<project>/tmp/pseudo/` for comparison. Existing targets are skipped, so a
+  rerun never clobbers hand-edited code.
 - **`code_analyzer`** parses and applies those patch entries, and provides the
   pre-generation `pseudocode_analyzer` that checks a starterfile's sections,
   approval marker, and path structure before any code is written. Conversion
-  and patch application are separate operations.
+  and patch application are separate operations. Its repository report
+  (`python -m code_analyzer.report`) scans every `*.py` file and embeds the
+  project's patch plan as a reviewable **Code patches** section: each entry
+  carries a stable id, a `ready`/`applied`/`unavailable` status and its diff,
+  and nothing is written until you apply it (individually with `only=[ids]`, or
+  the whole plan with `--apply-patch`).
 - **`code_refractor`** provides APIs for checking and carrying out structural
   changes such as moving modules and updating references. This area is still
   evolving.
@@ -221,10 +231,36 @@ the examples, and unresolved questions. Requirements can be `.txt`, `.md`, or
 Apply a patch plan through the API after reviewing it:
 
 ```python
-from code_analyzer import apply_patch_file
+from code_analyzer import apply_patch_file, plan_entries
+
+# Validate every entry without writing; ids look like "PATCHES:src/app.py".
+for entry in plan_entries("patch.pseudo", project_root="/path/to/repository"):
+    print(entry.id, entry.kind, entry.error or "ready")
 
 apply_patch_file("patch.pseudo", project_root="/path/to/repository", dry_run=True)
+
+# Apply a subset by id (omit only= to apply the whole plan).
+apply_patch_file(
+    "patch.pseudo",
+    project_root="/path/to/repository",
+    only=["PATCHES:src/app.py"],
+)
 ```
+
+Analyze a repository and review its patch plan in a report:
+
+```bash
+python -m code_analyzer.report /path/to/repository            # review only
+python -m code_analyzer.report /path/to/repository --patch plans/fix.pseudo
+python -m code_analyzer.report /path/to/repository --apply-patch
+```
+
+The report (JSON + Markdown, written to `<project_root>/tmp/`) lists the patch
+entries with their ids, statuses, and diffs. `--apply-patch` applies the whole
+plan *before* the scan, so the report describes the patched code; a plan that
+cannot be applied sets `patch_error`, still writes the report, and exits with
+status 1 (bad usage exits 2). In the web UI the same plan can be reviewed entry
+by entry and applied selectively.
 
 Create a UI design spec, then generate a Streamlit interface:
 
@@ -252,8 +288,12 @@ guidance, see [developer guidelines](docs/developer_guidelines.md).
 
 ### Launch the assistant web UI
 
-The assistant ships a Streamlit UI for the Starter, Editor, Builder, Analyzer,
-and Patcher workflows. Start it from the repository root:
+The assistant ships a Streamlit UI for the Dashboard, Project Assistant,
+Starter, Editor, Builder, and Analyzer workflows. The Dashboard's **Reports**
+list (also shown on the Analyzer page) opens any analyzer report as a full-size
+overlay with its **Code Patches** list, so a plan can be reviewed, applied
+entry by entry, and re-analysed without leaving the UI. Start it from the
+repository root:
 
 ```bash
 bash scripts/codeassistant_ui.sh
@@ -280,7 +320,8 @@ code_assistant/
 ├── src/
 │   ├── code_starter/        # Project scaffolding and source generation
 │   ├── code_converter/      # Research notes to patch pseudocode
-│   ├── code_analyzer/       # Patch parsing and application
+│   ├── code_builder/        # Placeholders (*.py.pseudo) to real code
+│   ├── code_analyzer/       # Patch parsing/application, repo analysis report
 │   ├── code_refractor/      # Structural refactoring tools
 │   ├── ui_builder/          # Target-repository UI generation
 │   ├── benchmarker/         # Target-repository benchmark generation
