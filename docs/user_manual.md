@@ -266,9 +266,11 @@ changed = apply_patch_file(
 ### Review and apply from analyzer reports
 
 The repository analyzer (`python -m code_analyzer.report <project_root>`)
-embeds the project's patch plan as a **Code patches** section: each entry is
-listed with its id, status (`ready`, `applied` or `unavailable`) and its diff
-(or full contents):
+starts the Markdown report with an **Overview** section: issue totals per
+static tool (pylint, flake8, bandit, undefined vars), how many files have
+issues, and the worst files (most issues first). It then embeds the project's
+patch plan as a **Code patches** section: each entry is listed with its id,
+status (`ready`, `applied` or `unavailable`) and its diff (or full contents):
 
 - the plan is `<project_root>/patch.pseudo` when it exists, or the path given
   with `--patch FILE`;
@@ -277,6 +279,24 @@ listed with its id, status (`ready`, `applied` or `unavailable`) and its diff
   describes the patched code;
 - a plan that cannot be applied sets `patch_error` in the report (the report is
   still written) and the command exits with status 1; bad usage exits 2.
+
+Two optional flags decide what is scanned and what evidence is collected —
+nothing extra runs by default:
+
+- `--changed-only` analyses only the `*.py` files git reports as changed or
+  untracked (outside a git work tree it falls back to every file); vendored
+  trees and generated `*_pb2.py` files are always skipped;
+- `--run-tests` runs `pytest` in the project and `--type-check` runs `mypy`
+  when it is installed. Their command, exit code and output go into a **Tool
+  evidence** section, kept apart from the model's conclusions. A missing tool
+  is reported as *unavailable*, never as "no issues".
+
+The model is used as a **reviewer**: it must answer with JSON findings
+(`claim`, `path`, `line`, `evidence`, `severity`, `confidence`). Each finding
+is validated — the cited path must exist inside the project and the line must
+be within the file — and anything that does not check out is kept but labelled
+**unverified** with a short note explaining why. The raw model reply is shown
+separately under **LLM review**, and no finding is ever applied to the code.
 
 In the web UI, **Dashboard → Reports** (and the **Analyzer** page) list the
 reports under `tmp/`. **Show** opens a full-size overlay with the complete

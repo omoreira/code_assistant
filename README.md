@@ -253,14 +253,31 @@ Analyze a repository and review its patch plan in a report:
 python -m code_analyzer.report /path/to/repository            # review only
 python -m code_analyzer.report /path/to/repository --patch plans/fix.pseudo
 python -m code_analyzer.report /path/to/repository --apply-patch
+python -m code_analyzer.report /path/to/repository --changed-only --run-tests
 ```
 
-The report (JSON + Markdown, written to `<project_root>/tmp/`) lists the patch
+The report (JSON + Markdown, written to `<project_root>/tmp/`) opens with an
+**Overview** section — issue totals per static tool (pylint, flake8, bandit,
+undefined vars) and the files with the most issues — then lists the patch
 entries with their ids, statuses, and diffs. `--apply-patch` applies the whole
 plan *before* the scan, so the report describes the patched code; a plan that
 cannot be applied sets `patch_error`, still writes the report, and exits with
 status 1 (bad usage exits 2). In the web UI the same plan can be reviewed entry
-by entry and applied selectively.
+by entry and applied selectively, and each report row shows the file/error/
+patch counts together with those per-tool issue totals.
+
+The model is used as a *reviewer*, not as the source of truth: it is shown a
+line-numbered excerpt plus the tool diagnostics and must answer with structured
+findings (`claim`, `path`, `line`, `evidence`, `severity`, `confidence`). Every
+finding is validated against the project — a citation of a missing path or an
+out-of-range line is kept but marked **unverified** with a note — and the raw
+model reply is rendered apart from the findings. Optional flags add repo-level
+evidence (command + exit code + output, in a **Tool evidence** section):
+`--run-tests` (pytest), `--type-check` (mypy, when installed) and
+`--changed-only` (only the `*.py` files git reports as changed or untracked).
+Vendored trees and generated `*_pb2.py` files are always skipped. Nothing is
+executed unless you ask, the tools stay read-only, and no finding ever edits
+code.
 
 Create a UI design spec, then generate a Streamlit interface:
 

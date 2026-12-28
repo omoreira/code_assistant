@@ -55,7 +55,7 @@ def patches(report: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def summary(report: Dict[str, Any]) -> Dict[str, int]:
-    """Counts shown in the report list."""
+    """Counts shown in the report list, including static issues by tool."""
     files = report.get("files") or []
     entries = patches(report)
     return {
@@ -66,7 +66,29 @@ def summary(report: Dict[str, Any]) -> Dict[str, int]:
         "unavailable": sum(
             1 for item in entries if item.get("status") == "unavailable"
         ),
+        "pylint": sum(int(item.get("pylint_issues") or 0) for item in files),
+        "flake8": sum(int(item.get("flake8_issues") or 0) for item in files),
+        "bandit": sum(int(item.get("bandit_issues") or 0) for item in files),
+        "undefined_vars": sum(int(item.get("undefined_vars") or 0) for item in files),
     }
+
+
+def summary_line(report: Dict[str, Any]) -> str:
+    """One-line report summary for the Dashboard/Analyzer report lists."""
+    info = summary(report)
+    return (
+        "{} file(s), {} error(s), {} patch(es) ready, {} applied · "
+        "pylint {} · flake8 {} · bandit {} · undefined vars {}"
+    ).format(
+        info["files"],
+        info["errors"],
+        info["ready"],
+        info["applied"],
+        info["pylint"],
+        info["flake8"],
+        info["bandit"],
+        info["undefined_vars"],
+    )
 
 
 def apply_selected(report_path, ids, dry_run: bool = False) -> List[str]:
@@ -115,17 +137,30 @@ def _keep(cls, data: Dict[str, Any]) -> Dict[str, Any]:
     return {key: value for key, value in data.items() if key in names}
 
 
+def _rows(cls, items) -> List[Any]:
+    """Dataclass instances from JSON dict rows (unknown keys dropped)."""
+    names = {item.name for item in fields(cls)}
+    return [
+        cls(**{key: value for key, value in item.items() if key in names})
+        for item in items or []
+        if isinstance(item, dict)
+    ]
+
+
 def _to_dataclass(payload: Dict[str, Any]) -> analyzer_report.AnalysisReport:
     """Rebuild ``AnalysisReport`` from its JSON payload (to re-render Markdown)."""
     data = _keep(analyzer_report.AnalysisReport, payload)
     data["files"] = [
-        analyzer_report.FileReport(**_keep(analyzer_report.FileReport, item))
+        analyzer_report.FileReport(
+            **_keep(
+                analyzer_report.FileReport,
+                dict(item, findings=_rows(analyzer_report.Finding, item.get("findings"))),
+            )
+        )
         for item in payload.get("files") or []
     ]
-    data["patches"] = [
-        analyzer_report.PatchEntryReport(**_keep(analyzer_report.PatchEntryReport, item))
-        for item in payload.get("patches") or []
-    ]
+    data["patches"] = _rows(analyzer_report.PatchEntryReport, payload.get("patches"))
+    data["evidence"] = _rows(analyzer_report.ToolEvidence, payload.get("evidence"))
     data["project_root"] = Path(data.get("project_root") or ".")
     return analyzer_report.AnalysisReport(**data)
 

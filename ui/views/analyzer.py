@@ -76,8 +76,11 @@ def _render_reports(root: Path) -> None:
         return
     st.subheader("Reports")
     for path in reports[:5]:
+        payload = reports_core.load_report(path) or {}
         columns = st.columns([5, 1])
-        columns[0].markdown("`tmp/{}`".format(path.name))
+        columns[0].markdown(
+            "`tmp/{}` — {}".format(path.name, reports_core.summary_line(payload))
+        )
         if columns[1].button("Show", key="analyzer_show_{}".format(path.stem)):
             report_view.show_report_dialog(str(path))
 

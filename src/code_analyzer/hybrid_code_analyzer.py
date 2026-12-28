@@ -24,6 +24,8 @@ import traceback
 
 from shared.llm_config import resolve_ollama
 
+from code_analyzer.findings import parse_findings
+
 
 # Configuration
 # Model + endpoint resolved from shared.llm_config (defaults.yaml < env < CLI).
@@ -265,6 +267,102 @@ def find_undefined_vars(code: str) -> Dict[str, List[str]]:
 # Code Analysis (Fast Path + LLM Explanation)
 # ============================================================================
 
+EXCERPT_RADIUS = 2
+EXCERPT_MAX_LINES = 60
+
+
+def _issue_lines(pylint_issues, bandit_issues) -> List[int]:
+    """Line numbers the deterministic tools pointed at (best effort)."""
+    found = []
+    for issue in list(pylint_issues or []) + list(bandit_issues or []):
+        if not isinstance(issue, dict):
+            continue
+        for key in ("line", "line_number", "lineno"):
+            value = issue.get(key)
+            if isinstance(value, int) and value > 0:
+                found.append(value)
+                break
+    return sorted(set(found))
+
+
+def build_excerpt(
+    code: str,
+    lines: List[int],
+    radius: int = EXCERPT_RADIUS,
+    limit: int = EXCERPT_MAX_LINES,
+) -> str:
+    """Line-numbered excerpt around ``lines`` (the file head when none cited)."""
+    rows = code.splitlines()
+    if not rows:
+        return ""
+    wanted = set()
+    if lines:
+        for line in lines:
+            start = max(1, line - radius)
+            stop = min(len(rows), line + radius)
+            wanted.update(range(start, stop + 1))
+    else:
+        wanted.update(range(1, min(len(rows), limit) + 1))
+    picked = sorted(wanted)[:limit]
+    out: List[str] = []
+    previous = None
+    for number in picked:
+        if previous is not None and number != previous + 1:
+            out.append("   ...")
+        out.append("{:>4}: {}".format(number, rows[number - 1]))
+        previous = number
+    return "\n".join(out)
+
+
+def _outline(structure: Dict[str, Any]) -> str:
+    """AST definitions with exact line numbers, as prompt context."""
+    rows = []
+    for item in structure.get("classes") or []:
+        rows.append("class {} (line {})".format(item.get("name"), item.get("lineno")))
+    for item in structure.get("functions") or []:
+        rows.append(
+            "def {}({}) (line {})".format(
+                item.get("name"),
+                ", ".join(item.get("args") or []),
+                item.get("lineno"),
+            )
+        )
+    if structure.get("imports"):
+        rows.append("imports: {}".format(", ".join(structure["imports"])))
+    return "\n".join(rows) or "(no definitions)"
+
+
+def review_prompt(
+    code: str,
+    structure: Dict[str, Any],
+    pylint_issues,
+    bandit_issues,
+    undefined,
+) -> str:
+    """The reviewer prompt: diagnostics + AST outline + exact code excerpt."""
+    excerpt = build_excerpt(code, _issue_lines(pylint_issues, bandit_issues))
+    return (
+        "You are reviewing one Python file. Deterministic tools reported:\n"
+        "- pylint: {} issue(s)\n"
+        "- bandit: {} issue(s)\n"
+        "- undefined variables: {}\n"
+        "\nAST outline:\n{}\n"
+        "\nSource excerpt (line-numbered):\n{}\n"
+        "\nReply with JSON only, no prose:\n"
+        '{{"findings": [{{"claim": "...", "path": "...", "line": 0, '
+        '"evidence": "...", "severity": "low|medium|high", '
+        '"confidence": "low|medium|high"}}]}}\n'
+        "Every finding must cite a line number shown above and quote that "
+        'line in "evidence". Return {{"findings": []}} when nothing is wrong.'
+    ).format(
+        len(pylint_issues or []),
+        len(bandit_issues or []),
+        undefined.get("count", 0),
+        _outline(structure),
+        excerpt,
+    )
+
+
 def analyze_code(code: str, use_llm: bool = True) -> AnalysisResult:
     """
     Comprehensive code analysis combining static tools + optional LLM.
@@ -278,6 +376,7 @@ def analyze_code(code: str, use_llm: bool = True) -> AnalysisResult:
             "structure": {},
             "undefined_vars": {},
             "llm_explanation": None,
+            "findings": [],
         }
     )
     
@@ -328,22 +427,18 @@ def analyze_code(code: str, use_llm: bool = True) -> AnalysisResult:
     if undef.get("count", 0) > 0:
         result.warnings.append(f"Potentially undefined variables: {', '.join(undef.get('potentially_undefined', [])[:5])}")
     
-    # 7. LLM Explanation (only if issues found)
+    # 7. Reviewer model: structured findings (validated by the report layer)
     if use_llm and (pylint_issues or bandit_issues or undef.get("count", 0) > 0):
-        summary = f"""
-Issues found:
-- Pylint: {len(pylint_issues)} issues
-- Bandit: {len(bandit_issues)} security issues
-- Undefined vars: {undef.get('count', 0)}
-
-Provide a brief explanation of the most critical issues and how to fix them.
-"""
         llm_response = call_local_model(
             QWEN_MODEL,
-            summary + f"\n\nCode:\n{code[:1500]}...",
-            temperature=0.3
+            review_prompt(code, ast_result, pylint_issues, bandit_issues, undef),
+            temperature=0.3,
         )
+        # Raw model text is kept apart from the parsed, validated findings.
         result.info["llm_explanation"] = llm_response
+        result.info["findings"] = [
+            asdict(item) for item in parse_findings(llm_response)
+        ]
     
     return result
 

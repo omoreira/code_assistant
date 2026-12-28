@@ -155,3 +155,4 @@ src/om_local_assistant/
 # Streamlit UI workspace (generated starterfiles)
 ui/workspace/
 HANDOFF.md
+CODE_ANALYSIS.md

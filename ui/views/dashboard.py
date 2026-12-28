@@ -81,16 +81,9 @@ def _reports(root: Path) -> None:
         return
     for path in files[:5]:
         payload = reports_core.load_report(path) or {}
-        info = reports_core.summary(payload)
         columns = st.columns([5, 1])
         columns[0].markdown(
-            "`tmp/{}` — {} file(s), {} error(s), {} patch(es) ready, {} applied".format(
-                path.name,
-                info["files"],
-                info["errors"],
-                info["ready"],
-                info["applied"],
-            )
+            "`tmp/{}` — {}".format(path.name, reports_core.summary_line(payload))
         )
         if columns[1].button("Show", key="dash_show_{}".format(path.stem)):
             report_view.show_report_dialog(str(path))

@@ -15,6 +15,7 @@ functional areas are:
 | Package | Responsibility |
 | --- | --- |
 | `code_starter` | Define a starterfile, create a repository structure, create SQLite databases, generate source files, and orchestrate the end-to-end pipeline |
+| `code_builder` | Turn the `*.py.pseudo` placeholders into real code, refresh the shell scripts, create `# DATABASES` schemas, and archive converted placeholders under `<project>/tmp/pseudo/` |
 | `code_converter` | Convert research notes into `patch.pseudo`, build JSON assistant contracts, and convert pseudofiles |
 | `code_analyzer` | Parse/apply `#PATCHES` and create `#NEW SCRIPTS` entries, embed a patch plan in analyzer reports, and analyze a starterfile before generation |
 | `code_refractor` | Verify and perform structural path/module changes |
@@ -188,10 +189,24 @@ overwrite files designated as new scripts. Every entry has a stable id,
 `<SECTION>:<path>` (for example `PATCHES:src/app.py`), so
 `apply_patch_file(..., only=[ids])` applies a subset and `plan_entries(...)`
 validates the whole plan without writing. The repository analyzer
-(`code_analyzer.report`) embeds the project's plan as a *Code patches* section
+(`code_analyzer.report`) opens the Markdown report with an *Overview* section
+(static issue totals per tool from `issue_totals`, plus the worst files from
+`worst_files`) and embeds the project's plan as a *Code patches* section
 (review-only unless `--apply-patch` is given); the UI reads those reports
-through `ui/core/reports.py` and applies the entries ticked in the report
-overlay (`ui/core/report_view.py`).
+through `ui/core/reports.py` (`summary()` / `summary_line()` expose the same
+per-tool counts to the report lists) and applies the entries ticked in the
+report overlay (`ui/core/report_view.py`).
+
+The reviewer contract lives in `code_analyzer.findings`: `parse_findings()`
+extracts the model's JSON findings (claim, path, line, evidence, severity,
+confidence) and `validate_findings()` checks each cited path and line against
+the project — an unsupported claim stays in the report as `verified=False`
+with a `note`, and is never treated as a fact or applied to code. Repo-level
+command evidence (`run_evidence()` / `collect_evidence()`, behind the opt-in
+`--run-tests` and `--type-check` flags) is stored as `ToolEvidence` (command,
+exit code, output) and rendered in its own section, apart from the model's
+conclusions; a missing tool is recorded as `available=False`. `--changed-only`
+limits the scan to the `*.py` files git reports as changed.
 
 ### UI, benchmark, and documentation
 
