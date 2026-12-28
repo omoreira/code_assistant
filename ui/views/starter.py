@@ -3,7 +3,9 @@
 One page, no tabs:
 
 1. choose the project root and the starterfile, then create it (a root scan
-   pre-fills ``# REPOMAP``) or load an existing one;
+   pre-fills ``# REPOMAP``) or load an existing one. Creating a starterfile is
+   gated on the project name: ``# project_id`` and ``# status`` are written to
+   its header (see :mod:`shared.pseudo_header`);
 2. view and edit the **final starterfile** in an editable text area;
 3. **Verify** checks it and reports PASS/FAIL;
 4. **Save** writes it to disk;
@@ -33,6 +35,7 @@ from core import repomap_tree as rt
 from core.local_path_picker import render_path_picker
 from core.project_scanner import scan_project_root
 from core.verify import verify_starterfile
+from shared import pseudo_header
 
 _NONE_TOKENS = {"", "NONE", "EMPTY"}
 
@@ -41,6 +44,7 @@ def _init_state() -> None:
     ss = st.session_state
     ss.setdefault("starter_mode", "Create new")
     ss.setdefault("starter_project_root", str(ui_paths.WORKSPACE_DIR))
+    ss.setdefault("starter_project_id", "")
     ss.setdefault("starter_file_name", "starterfile.pseudo")
     ss.setdefault("starter_text", "")
     ss.setdefault("starter_saved_text", None)
@@ -61,9 +65,9 @@ def _body(text: str, section: str) -> str:
     return "" if value.strip().upper() in _NONE_TOKENS else value
 
 
-def _template(repomap: str) -> str:
+def _template(repomap: str, project_id: str = "") -> str:
     """A fresh starterfile with PATHS, REPOMAP, empty DATABASES/PSEUDOCODE."""
-    builder = StarterfileBuilder(_starterfile_path())
+    builder = StarterfileBuilder(_starterfile_path(), project_id=project_id or None)
     builder.set_paths(".", "data")
     builder.repomap = repomap
     builder.databases = "NONE"
@@ -72,7 +76,7 @@ def _template(repomap: str) -> str:
 
 
 def _render_create(path: Path, ss) -> None:
-    """Create-new controls: scan the project root, then write a fresh file."""
+    """Create-new controls: name the project, scan the root, write a fresh file."""
     root = Path(ss.starter_project_root).expanduser()
     st.caption("Create a new starterfile in the project root entered above.")
     exists = path.is_file()
@@ -81,23 +85,38 @@ def _render_create(path: Path, ss) -> None:
         st.warning("A starterfile already exists at `{}`.".format(path))
         overwrite = st.checkbox("Overwrite the existing file", key="starter_overwrite")
 
+    st.text_input(
+        "Project name (`project_id`)",
+        key="starter_project_id",
+        placeholder=root.name,
+        help="Written to the starterfile header as `# project_id: <name>`. "
+        "Every pseudo file of the project carries it, and the pipeline uses it.",
+    )
+    project_id = ss.starter_project_id.strip()
+    named = pseudo_header.valid_project_id(project_id)
+    if not named:
+        st.caption(
+            "Enter the project name (letters, digits, `_`, `-`, `.`) to enable "
+            "the scan and create buttons."
+        )
+
     col_scan, col_create = st.columns(2)
     scan_clicked = col_scan.button(
         "🔍 Scan root → REPOMAP",
         key="starter_scan",
-        disabled=not root.is_dir(),
+        disabled=not root.is_dir() or not named,
         help="Auto-fill REPOMAP from the folder tree under the project root.",
     )
     create_clicked = col_create.button(
         "➕ Create starterfile",
         key="starter_create",
         type="primary",
-        disabled=exists and not overwrite,
+        disabled=(exists and not overwrite) or not named,
     )
 
     if scan_clicked:
         tree = scan_project_root(root)
-        ss.starter_text = _template(rt.to_text(tree))
+        ss.starter_text = _template(rt.to_text(tree), project_id)
         ss.starter_verify_result = None
         found = rt.count(tree)
         if found:
@@ -108,16 +127,23 @@ def _render_create(path: Path, ss) -> None:
     if create_clicked and not (exists and not overwrite):
         if not root.is_dir():
             st.error("Project root does not exist: {}".format(root))
+        elif not named:
+            st.error("Enter a valid project name before creating a starterfile.")
         else:
             if not ss.starter_text.strip():
-                ss.starter_text = _template(rt.to_text(scan_project_root(root)))
+                ss.starter_text = _template(
+                    rt.to_text(scan_project_root(root)), project_id
+                )
+            ss.starter_text = pseudo_header.set_header(ss.starter_text, project_id=project_id)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(ss.starter_text, encoding="utf-8")
             ss.starter_saved_text = ss.starter_text
             ss.starter_verify_result = None
             st.success(
-                "Created {} ({} director(ies) in REPOMAP).".format(
-                    path, rt.count(rt.parse_text(_body(ss.starter_text, "REPOMAP")))
+                "Created {} for project `{}` ({} director(ies) in REPOMAP).".format(
+                    path,
+                    project_id,
+                    rt.count(rt.parse_text(_body(ss.starter_text, "REPOMAP"))),
                 )
             )
 

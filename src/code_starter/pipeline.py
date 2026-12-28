@@ -3,7 +3,8 @@
 Stages, in order:
 
 0. **Preflight** (static, no generation): confirm the starterfile exists and
-   carries the ``# STATUS: APPROVED`` marker, that every required section
+   carries the ``# status: approved`` header (or the legacy
+   ``# STATUS: APPROVED`` marker), that every required section
    (REPOMAP, DATABASES, PSEUDOCODE) is present, that the ``sqlite3`` tool and
    Ollama are available, and run ``code_analyzer.pseudocode_analyzer`` to tag
    inconsistencies. Blocking errors abort before any code is written.
@@ -13,8 +14,10 @@ Stages, in order:
 3. **repo_documenter** writes project documentation.
 
 A smoke test (compile generated modules, verify each database) is written to
-``<project_root>/tmp/``. On overall success the starterfile is moved to
-``tmp/`` with a timestamp; on any failure it is left untouched.
+``<project_root>/tmp/``. On overall success the post-build cleanup rewrites the
+starterfile header to ``# status: converted`` and moves it to the pseudo
+outputs folder (``paths.pseudo_outputs_dir`` / ``OM_PSEUDO_OUTPUTS_DIR``); on
+any failure the starterfile is left untouched.
 
 Usage:
     python -m code_starter.pipeline [project_root] [--data-dir data]
@@ -35,7 +38,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from code_analyzer.pseudocode_analyzer import PseudocodeAnalyzer
-from code_starter.pseudocode_renderer import PseudocodeRenderer, archive_starterfile
+from code_starter.pseudocode_renderer import PseudocodeRenderer, store_converted_pseudofile
 from code_starter.starterfile_paths import parse_paths
 from shared.constants import DEFAULT_DATA_DIR
 from shared.paths_config import resolve_data_dir
@@ -286,13 +289,17 @@ class Pipeline:
 
         if all(stage.ok for stage in result.stages):
             try:
-                destination = archive_starterfile(
+                destination = store_converted_pseudofile(
                     str(self.starterfile), project_root=str(self.project_root)
                 )
                 if destination is not None:
-                    print("\n\u2713 Starterfile archived to {}".format(destination))
+                    print(
+                        "\n\u2713 Starterfile marked converted and stored at {}".format(
+                            destination
+                        )
+                    )
             except OSError as exc:
-                print("\n\u26a0 Could not archive starterfile: {}".format(exc))
+                print("\n\u26a0 Could not store converted starterfile: {}".format(exc))
             result.ok = True
         return result
 

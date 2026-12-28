@@ -2,7 +2,8 @@
 
 Per-section verification (recommendation from the plan): the whole-file
 :class:`~code_analyzer.pseudocode_analyzer.PseudocodeAnalyzer` needs every
-required section plus ``# STATUS: APPROVED``. To verify one section in
+required section plus an approved status (``# status: approved``, or the legacy
+``# STATUS: APPROVED`` marker). To verify one section in
 isolation we assemble a minimal, otherwise-valid starterfile (placeholder
 sections marked ``NONE``) and run the real analyzer, then surface its findings.
 Sections with a dedicated parser (REPOMAP, DATABASES) are checked with those

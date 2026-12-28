@@ -19,11 +19,20 @@ from __future__ import annotations
 import os
 from typing import Mapping, Optional
 
-from .constants import DEFAULT_DATA_DIR
+from .constants import (
+    DEFAULT_DATA_DIR,
+    DEFAULT_MEMORY_DIR,
+    DEFAULT_PSEUDO_OUTPUTS_DIR,
+)
 from .llm_config import _cfg_get, _env_value, _first_set, load_raw_config
 
 #: Environment variables that may carry a data-dir override (first set wins).
 ENV_VARS = ("CODE_ASSISTANT_DATA_DIR", "DATA_DIR")
+
+#: Project Assistant memory root (chat runs + summary cells).
+MEMORY_ENV_VARS = ("OM_MEMORY_DIR",)
+#: Where converted pseudo files are moved after a build.
+PSEUDO_OUTPUTS_ENV_VARS = ("OM_PSEUDO_OUTPUTS_DIR",)
 
 #: Provenance labels returned by :func:`data_dir_source`.
 SOURCE_BUILTIN = "builtin"
@@ -101,6 +110,52 @@ def resolve_data_dir(
         DEFAULT_DATA_DIR,
     )
     return str(resolved)
+
+
+def resolve_memory_dir(
+    override: Optional[str] = None,
+    config_file: str = "config/defaults.yaml",
+    env: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Resolve the Project Assistant memory root (chat runs + summary cells).
+
+    Precedence (highest first): ``override`` > ``OM_MEMORY_DIR`` >
+    ``config/defaults.yaml`` ``paths.memory_dir`` > built-in
+    :data:`shared.constants.DEFAULT_MEMORY_DIR`.
+    """
+    env = os.environ if env is None else env
+    config = load_raw_config(config_file)
+    return str(
+        _first_set(
+            override,
+            _env_value(env, *MEMORY_ENV_VARS),
+            _cfg_get(config, "paths", "memory_dir"),
+            DEFAULT_MEMORY_DIR,
+        )
+    )
+
+
+def resolve_pseudo_outputs_dir(
+    override: Optional[str] = None,
+    config_file: str = "config/defaults.yaml",
+    env: Optional[Mapping[str, str]] = None,
+) -> str:
+    """Resolve where converted ``.pseudo`` files are moved after a build.
+
+    Precedence (highest first): ``override`` > ``OM_PSEUDO_OUTPUTS_DIR`` >
+    ``config/defaults.yaml`` ``paths.pseudo_outputs_dir`` > built-in
+    :data:`shared.constants.DEFAULT_PSEUDO_OUTPUTS_DIR`.
+    """
+    env = os.environ if env is None else env
+    config = load_raw_config(config_file)
+    return str(
+        _first_set(
+            override,
+            _env_value(env, *PSEUDO_OUTPUTS_ENV_VARS),
+            _cfg_get(config, "paths", "pseudo_outputs_dir"),
+            DEFAULT_PSEUDO_OUTPUTS_DIR,
+        )
+    )
 
 
 if __name__ == "__main__":  # pragma: no cover - manual/tooling entry point

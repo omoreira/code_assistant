@@ -173,8 +173,12 @@ section (`root: .` and `data_dir`), a root `benchmark/` directory, and a
 `data/` is not created automatically. Per-file `ENV_VARS` declarations produce a
 `.env.example` at the project root (never overwriting an existing file).
 
-Generation only runs for an approved starterfile (one carrying a
-`# STATUS: APPROVED` marker). Run the full pipeline from the repository root:
+Generation only runs for an approved starterfile (one carrying `# status:
+approved` — or the legacy `# STATUS: APPROVED` marker). On success the
+post-build cleanup rewrites the header to `# status: converted` and moves the
+file to the pseudo outputs folder
+(`~/.sam_ai/external/om_coder/outputs/pseudo/`). Run the full pipeline from the
+repository root:
 
 ```bash
 bash scripts/run_pipeline.sh /path/to/new_assistant --data-dir data
@@ -188,7 +192,9 @@ The project root comes from the positional argument; when omitted (direct
 `python -m code_starter.pipeline`), the starterfile's `# PATHS` root is used,
 falling back to the current directory.
 Source generation uses the configured Ollama model. On success the starterfile
-is moved to `tmp/` with a timestamp; on failure it is left in place. See
+is marked `# status: converted` and moved to the pseudo outputs folder
+(`~/.sam_ai/external/om_coder/outputs/pseudo/`); on failure it is left in
+place. See
 [user_manual.md](docs/user_manual.md) for the detailed workflow.
 
 The renderer can also be run on its own:

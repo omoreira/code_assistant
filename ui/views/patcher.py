@@ -10,6 +10,11 @@ approval hash is shown, checked against the proposal content and recorded in
 ``<root>/tmp/om_assistant/changes.jsonl``. A drafted ``.pseudo`` starterfile is
 written to ``<root>/tmp/om_assistant/draft.pseudo`` with ``# STATUS: DRAFT``
 for the user to edit and re-validate.
+
+Every browser session is one chat run: the exchange is appended to
+``<memory_root>/chat_runs_raw/CODE<run_id>.json`` (see
+:mod:`om_local_assistant.chat_archive`), and the most recent summary cell is
+loaded as context when the session starts.
 """
 
 from __future__ import annotations
@@ -57,6 +62,20 @@ def _init_state() -> None:
     ss.setdefault("pa_messages", [])
     ss.setdefault("pa_proposal", None)
     ss.setdefault("pa_draft", None)
+    ss.setdefault("pa_assistant", None)
+    ss.setdefault("pa_run_id", "")
+
+
+def _assistant(ss, root: Path) -> ProjectAssistant:
+    """The session's assistant: one chat run per browser session (and per root)."""
+    resolved = root.expanduser().resolve()
+    assistant = ss.get("pa_assistant")
+    if assistant is None or Path(assistant.root) != resolved:
+        assistant = ProjectAssistant(resolved, client=_UiClient())
+        assistant.start_session()
+        ss.pa_assistant = assistant
+        ss.pa_run_id = assistant.run_id
+    return assistant
 
 
 def _proposal_dict(proposal: changes.Proposal) -> Dict[str, Any]:
@@ -127,7 +146,7 @@ def _render_draft(ss, root: Path) -> None:
     else:
         st.markdown("- file: `{}`".format(draft["path"]))
         st.markdown(
-            "- validation: **{}** (edit the file, set `# STATUS: APPROVED`, then validate again)".format(
+            "- validation: **{}** (edit the file, set `# status: approved`, then validate again)".format(
                 "valid" if draft["ok"] else "needs work"
             )
         )
@@ -161,6 +180,9 @@ def render() -> None:
     ss = st.session_state
     render_path_picker("Project root", "pa_root", "directory", str(ui_paths.REPO_ROOT))
     root = Path(ss.pa_root).expanduser()
+    assistant = _assistant(ss, root)
+    if ss.pa_run_id:
+        st.caption("Chat run: `CODE{}.json` (this session)".format(ss.pa_run_id))
 
     for message in ss.pa_messages:
         with st.chat_message(message["role"]):
@@ -189,7 +211,7 @@ def render() -> None:
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking…"):
-            result = ProjectAssistant(root, client=_UiClient()).answer(question)
+            result = assistant.answer(question)
         text = render_result(result)
         st.markdown(text)
         if result.proposal is not None:

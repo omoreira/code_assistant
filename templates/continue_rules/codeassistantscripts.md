@@ -11,7 +11,7 @@ Action (SHOULD): run the helper script that fits the task; use the routing table
 Fallback (MUST): if no script fits, or the chosen script is missing/fails or returns unusable output, say so and proceed normally (hand-write); never silently skip.
 
 Script routing:
-- Pseudo-code (starterfile) → code: `run_pipeline.sh <project_root> --data-dir data` (requires `# STATUS: APPROVED`), or `run_starter.sh` for interactive generation.
+- Pseudo-code (starterfile) → code: `run_pipeline.sh <project_root> --data-dir data` (requires `# status: approved`), or `run_starter.sh` for interactive generation.
 - Research notes → patch plan → applied code: `longtext2pseudo <notes> -o patch.pseudo` to convert, then review/apply through the analyzer report (`python -m code_analyzer.report <root>` embeds the plan under *Code patches*; `--apply-patch` applies the whole plan, or apply selected entries with `apply_patch_file(..., only=[ids])` — dry_run first). `run_analyzer.sh` is currently a placeholder launcher (info/docs/status only).
 - README / user & developer guides: use `longtext2pseudo` plus the repo documentation flow (`assistant-repo-documenter`, see `docs/user_manual.md`); note there is no dedicated docs launcher under `scripts/`.
 - Structural review / refactoring: `run_refractor.sh` (dry-run supported); the `code_refractor` Python API for programmatic use.

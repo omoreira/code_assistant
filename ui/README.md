@@ -45,10 +45,16 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
   `tmp/om_assistant/` — nothing changes until you press **Apply patch** on the
   reviewed proposal (its approval hash is checked and logged). The
   **Draft a starterfile (.pseudo)** box writes `tmp/om_assistant/draft.pseudo`
-  with `# STATUS: DRAFT`; edit it, set `# STATUS: APPROVED` and **Validate
-  again**.
+  with `# project_id: <project>` and `# status: tmp`; edit it, set
+  `# status: approved` and **Validate again**.
+  The session is archived as one growing file per chat session under the
+  memory folder (`~/.sam_ai/external/om_coder/memory/chat_runs_raw/`,
+  `OM_MEMORY_DIR`), and the newest summary cell (`CODE*NCELL.json`) is loaded
+  as context when a session starts.
 - **Starter** -- build a `starterfile.pseudo` one section at a time
-  (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
+  (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Creating one is gated
+  on the **project name**: enter it first, then scan/create — the header gets
+  `# project_id: <name>` and `# status: approved`. Each section has a
   **Verify** button; once it passes, a **Save** button merges it into the file,
   and **Initialize repo** runs the `code_starter.skeleton` job as a background
   process: the repository's default folders

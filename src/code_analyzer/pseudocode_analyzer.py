@@ -31,6 +31,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+from shared import pseudo_header
+
 #: Sections every starterfile must define, even when their body is ``NONE``.
 REQUIRED_SECTIONS: Tuple[str, ...] = ("REPOMAP", "DATABASES", "PSEUDOCODE")
 
@@ -183,6 +185,7 @@ class PseudocodeAnalyzer:
         sections = _split_sections(self._lines)
 
         self._check_status(report)
+        self._check_project_id(report)
         self._check_required_sections(report, sections)
         pseudocode_paths = self._check_pseudocode(report, sections)
         self._check_databases(report, sections)
@@ -207,16 +210,27 @@ class PseudocodeAnalyzer:
         for index, line in enumerate(self._lines):
             match = _STATUS_MARKER.match(line)
             if match:
-                if match.group(1).upper() != "APPROVED":
+                if match.group(1).lower() not in pseudo_header.APPROVED_STATUSES:
                     self._add(
                         report, "ERROR", index + 1, "status-not-approved",
-                        "STATUS is {!r}; expected APPROVED".format(match.group(1)),
+                        "status is {!r}; expected '{}' (or '{}')".format(
+                            match.group(1),
+                            pseudo_header.STATUS_APPROVED,
+                            pseudo_header.STATUS_CONVERTED,
+                        ),
                     )
                 return
         self._add(
             report, "ERROR", 1, "status-missing",
-            "Missing '# STATUS: APPROVED' approval marker",
+            "Missing '# status: approved' header field",
         )
+
+    def _check_project_id(self, report: AnalysisReport) -> None:
+        if not pseudo_header.read_header("\n".join(self._lines))["project_id"]:
+            self._add(
+                report, "WARNING", 1, "project-id-missing",
+                "Missing '# project_id: <project name>' header field",
+            )
 
     def _check_required_sections(self, report, sections) -> None:
         for name in REQUIRED_SECTIONS:

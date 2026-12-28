@@ -32,7 +32,8 @@ CSS = """<style>
 .sf-text { color:#c9d1d9; }
 </style>"""
 
-_STATUS_RE = re.compile(r"^#\s*STATUS\s*:\s*([A-Za-z0-9_]+)\s*$")
+_STATUS_RE = re.compile(r"^#\s*status\s*:\s*([A-Za-z0-9_]+)\s*$", re.IGNORECASE)
+_PROJECT_ID_RE = re.compile(r"^#\s*project_id\s*:", re.IGNORECASE)
 _TAG_RE = re.compile(r"^#\s*TAG\s*:\s*([A-Za-z]+)")
 _ENTRY_RE = re.compile(r"^##\s+")
 _SECTION_RE = re.compile(r"^#\s+([A-Za-z_][A-Za-z0-9_ ]*?)\s*$")
@@ -61,7 +62,10 @@ def classify(line: str) -> str:
         return "blank"
     match = _STATUS_RE.match(line)
     if match:
-        return "status-ok" if match.group(1).upper() == "APPROVED" else "status-bad"
+        approved = ("approved", "converted")
+        return "status-ok" if match.group(1).lower() in approved else "status-bad"
+    if _PROJECT_ID_RE.match(line):
+        return "field"
     match = _TAG_RE.match(line)
     if match:
         severity = match.group(1).upper()

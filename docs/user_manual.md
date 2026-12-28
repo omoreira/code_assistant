@@ -104,7 +104,12 @@ New starterfiles have these sections:
   `src/app.py`), and the extension is checked on the code file it builds.
 - `# SPECIFICATIONS` describes editable pseudo files to place into the target
   repository, currently `benchmark/benchmark.pseudo` and `ui/uidesign.pseudo`.
-- `# STATUS: APPROVED` must be present before the pipeline generates code.
+- The header carries `# project_id: <project name>` and
+  `# status: tmp | approved | converted`; the pipeline needs `approved` (or
+  `converted`; the older `# STATUS: APPROVED` line still works). Drafts start
+  as `tmp` in `tmp/om_assistant/`; after a successful build the file becomes
+  `converted` and moves to `~/.sam_ai/external/om_coder/outputs/pseudo/`
+  (`OM_PSEUDO_OUTPUTS_DIR` / `paths.pseudo_outputs_dir`).
 
 Run the full pipeline (recommended) for an approved starterfile:
 
@@ -135,8 +140,10 @@ value, which overrides `paths.data_dir` in `config/defaults.yaml`; the built-in
 fallback is `data`. The directory is created only when the location came from
 one of the explicit sources (`--data-dir`, an environment variable, `# PATHS`,
 or `--interactive`); the `config/defaults.yaml`/built-in default is never
-created automatically. On overall success the starterfile is moved to `tmp/`
-with a timestamp; on failure it is left in place.
+created automatically. On overall success the starterfile is marked
+`# status: converted` and moved to the pseudo outputs folder
+(`~/.sam_ai/external/om_coder/outputs/pseudo/`, `OM_PSEUDO_OUTPUTS_DIR`); on
+failure it is left in place.
 
 The renderer alone can also be run:
 
@@ -497,7 +504,7 @@ the packages under `src/`; the UI is presentation-only. See
   section, pass `--data-dir DIR`, set `CODE_ASSISTANT_DATA_DIR`/`DATA_DIR`, or
   run with `--interactive`; the implicit `config/defaults.yaml`/`data` default
   is not created automatically.
-- **Generation blocked by preflight:** set `# STATUS: APPROVED`, then review
+- **Generation blocked by preflight:** set `# status: approved`, then review
   and resolve the errors in `docs/pseudocode_report.md`; the tagged copy under
   `tmp/` marks the offending lines.
 - **Web UI does not start or reports Ollama unavailable:** start `ollama serve`

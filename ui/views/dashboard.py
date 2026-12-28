@@ -136,10 +136,10 @@ def render() -> None:
         builder = StarterfileBuilder.from_file(starterfile)
         st.success("Starterfile: `{}`".format(starterfile))
         if builder.approved:
-            st.caption("`# STATUS: APPROVED` — the pipeline will accept this file.")
+            st.caption("`# status: approved` — the pipeline will accept this file.")
         else:
             st.warning(
-                "No `# STATUS: APPROVED` marker — the pipeline will refuse to run "
+                "No `# status: approved` header — the pipeline will refuse to run "
                 "until the file is approved."
             )
         _summary(builder)

@@ -19,10 +19,12 @@ approval step) and is deliberately not implemented.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from om_local_assistant import changes
+from om_local_assistant import chat_archive
 from om_local_assistant import runtime_reasoning as reasoning
 from om_local_assistant import tools
 
@@ -55,6 +57,9 @@ class AssistantResult:
     citations: List[reasoning.Citation] = field(default_factory=list)
     written: List[str] = field(default_factory=list)
     proposal: Optional[changes.Proposal] = None
+    run_id: str = ""
+    run_path: str = ""
+    run_error: str = ""
 
 
 @dataclass
@@ -76,11 +81,59 @@ class ProjectAssistant:
         client: Optional[reasoning.ModelClient] = None,
         rules_dir=None,
         use_llm: bool = True,
+        memory_dir=None,
+        archive: bool = True,
     ) -> None:
         self.root = Path(root).expanduser().resolve()
         self.client = client
         self.use_llm = use_llm
         self.rules = reasoning.load_rules(rules_dir)
+        # chat-run archive: <memory_dir>/chat_runs_raw/CODE<run_id>.json
+        self.memory_dir = memory_dir
+        self.archive = archive
+        self.run_id = ""
+        self.summary_path: Optional[Path] = None
+        self.summary_doc: Optional[Dict[str, Any]] = None
+
+    # -- chat-run sessions ---------------------------------------------------
+    def memory_root(self) -> Path:
+        """The configured memory folder (``OM_MEMORY_DIR`` / config / default)."""
+        return chat_archive.memory_root(self.memory_dir)
+
+    def start_session(self, when: Optional[datetime] = None) -> str:
+        """Start a conversation session: stamp a run id, load the latest summary cell."""
+        self.run_id = chat_archive.new_run_id(when)
+        self.summary_path = chat_archive.latest_summary(self.memory_root())
+        self.summary_doc = chat_archive.summary_document(self.memory_root())
+        return self.run_id
+
+    def _relative(self, path) -> str:
+        candidate = Path(path).expanduser()
+        try:
+            return str(candidate.resolve().relative_to(self.root))
+        except ValueError:
+            return str(candidate)
+
+    def _archive(self, result: AssistantResult, question: str, input_files=None) -> None:
+        """Append this exchange to the session file (never fails the answer)."""
+        outputs: List[str] = []
+        if result.proposal is not None and result.proposal.path:
+            outputs.append(self._relative(result.proposal.path))
+        transcript = render(result)
+        try:
+            result.run_path = chat_archive.append_exchange(
+                self.memory_root(),
+                self.run_id,
+                question,
+                transcript,
+                input_files=input_files,
+                output_files=outputs or None,
+                model=result.model,
+            )
+        except Exception as exc:  # noqa: BLE001 - reported, not raised
+            result.run_error = str(exc)
+            return
+        result.run_id = self.run_id
 
     # -- R0: the plan comes first -------------------------------------------
     def plan(self, question: str) -> Plan:
@@ -163,8 +216,14 @@ class ProjectAssistant:
         return {"notes": notes, "text": "\n\n".join(parts)}
 
     # -- the loop -----------------------------------------------------------
-    def answer(self, question: str) -> AssistantResult:
-        """Plan, gather context, ask the model for the routed rule, validate."""
+    def answer(self, question: str, input_files=None) -> AssistantResult:
+        """Plan, gather context, ask the model for the routed rule, validate.
+
+        The exchange is appended to the session's chat-run file (see
+        :mod:`chat_archive`); a new session starts on the first question and
+        loads the most recent summary cell (``CODE*NCELL.json``) as context.
+        ``input_files`` are the files the user attached to this question.
+        """
         plan = self.plan(question)
         decided = reasoning.route(
             question, has_code_context=bool(tools.referenced_paths(self.root, question))
@@ -172,7 +231,18 @@ class ProjectAssistant:
         result = AssistantResult(
             question=question, root=str(self.root), plan=plan, route=decided
         )
+        if self.archive and self.use_llm and not self.run_id:
+            self.start_session()
         gathered = self.gather(question)
+        if self.summary_doc is not None and self.summary_path is not None:
+            gathered["text"] = "Previous session summary cell {}:\n{}\n\n{}".format(
+                self.summary_path.name,
+                chat_archive.summary_text(self.summary_doc),
+                gathered["text"],
+            )
+            gathered["notes"].insert(
+                0, "loaded summary cell {}".format(self.summary_path.name)
+            )
         result.context = gathered["text"]
         result.context_notes = gathered["notes"]
 
@@ -199,15 +269,18 @@ class ProjectAssistant:
             result.answer = "Model call failed: {}\n\nContext gathered:\n\n{}".format(
                 reply.error, gathered["text"]
             )
+        if self.archive and self.use_llm:
+            self._archive(result, question, input_files)
         return result
 
     # -- R3: drafting a starterfile into the workspace ----------------------
     def draft(self, request: str, name: str = "draft.pseudo") -> DraftResult:
         """Draft a `.pseudo` starterfile, write it to the tmp workspace, validate.
 
-        The draft carries ``# STATUS: DRAFT``: edit the file, set
-        ``# STATUS: APPROVED`` and validate again (see :meth:`validate`) until
-        it is clean. Nothing is written outside the workspace.
+        The header carries ``# project_id`` and ``# status: tmp``: edit the
+        file, set ``# status: approved`` and validate again (see
+        :meth:`validate`) until it is clean, then save it in the project itself.
+        Nothing is written outside the workspace.
         """
         if self.client is None:
             self.client = reasoning.OllamaClient()
@@ -216,7 +289,7 @@ class ProjectAssistant:
             reply = self.client.call(prompt, "generation")
         except Exception as exc:  # provider down / timeout
             return DraftResult(path="", validation={}, ok=False, error=str(exc))
-        text = reasoning.normalise_draft(reply)
+        text = reasoning.normalise_draft(reply, project_id=self.root.name)
         try:
             path = tools.write_workspace_file(self.root, name, text)
         except tools.ToolError as exc:
@@ -286,6 +359,12 @@ def render(result: AssistantResult) -> str:
                     result.root, proposal.path, proposal.short_hash
                 )
             )
+    if result.run_id and result.run_path:
+        lines.extend(
+            ["", "_Chat run `{}` → `{}`_".format(result.run_id, result.run_path)]
+        )
+    elif result.run_error:
+        lines.extend(["", "_Chat run not saved: {}_".format(result.run_error)])
     lines.extend(
         [
             "",

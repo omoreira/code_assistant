@@ -126,6 +126,48 @@ def archive_starterfile(
     return destination
 
 
+def store_converted_pseudofile(
+    starterfile: str,
+    project_root: Optional[str] = None,
+    outputs_dir: Optional[str] = None,
+) -> Optional[Path]:
+    """Post-build cleanup: mark a converted starterfile and file it away.
+
+    Rewrites the header to ``# status: converted`` (adding ``# project_id``
+    when missing, see :mod:`shared.pseudo_header`) and moves the file into the
+    pseudo outputs folder — ``paths.pseudo_outputs_dir`` in
+    ``config/defaults.yaml``, ``OM_PSEUDO_OUTPUTS_DIR``, or the built-in
+    ``~/.sam_ai/external/om_coder/outputs/pseudo``.
+    """
+    from shared import pseudo_header
+    from shared.paths_config import resolve_pseudo_outputs_dir
+
+    source = Path(starterfile)
+    if not source.exists():
+        return None
+    text = source.read_text(encoding="utf-8")
+    header = pseudo_header.read_header(text)
+    project_id = header["project_id"] or (
+        Path(project_root).expanduser().name if project_root else ""
+    )
+    source.write_text(
+        pseudo_header.set_header(
+            text,
+            project_id=project_id or None,
+            status=pseudo_header.STATUS_CONVERTED,
+        ),
+        encoding="utf-8",
+    )
+    destination_dir = Path(outputs_dir or resolve_pseudo_outputs_dir()).expanduser()
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    destination = destination_dir / source.name
+    if destination.exists():
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        destination = destination_dir / "{}.{}".format(source.name, stamp)
+    shutil.move(str(source), str(destination))
+    return destination
+
+
 class PseudocodeRenderer:
     """Main controller for pseudocode to code conversion."""
     
@@ -442,7 +484,8 @@ class PseudocodeRenderer:
                 print("\nGeneration incomplete; starterfile.pseudo has been preserved.")
                 return False
 
-        # Step 5: Archive starterfile.pseudo (timestamped) into the tmp folder.
+        # Step 5: Post-build cleanup — mark the starterfile converted and move
+        # it to the pseudo outputs folder.
         if self.archive:
             self._archive_starterfile()
 
@@ -504,20 +547,20 @@ class PseudocodeRenderer:
         return True
 
     def _archive_starterfile(self) -> None:
-        """Move the starterfile into ``tmp/`` with a timestamp, on success."""
+        """Post-build cleanup: mark the starterfile ``converted`` and file it away."""
         if not Path(self.starterfile).exists():
             return
-        print("\n[Step 5] Archiving starterfile.pseudo...")
+        print("\n[Step 5] Marking starterfile.pseudo converted and filing it away...")
         try:
-            destination = archive_starterfile(
+            destination = store_converted_pseudofile(
                 self.starterfile,
                 project_root=str(self.project_root) if self.project_root else None,
             )
             if destination is not None:
                 print("  ✓ Moved {} -> {}".format(self.starterfile, destination))
         except OSError as exc:
-            self.warnings.append("Failed to archive starterfile.pseudo: {}".format(exc))
-            print("  ⚠ Could not archive starterfile: {}".format(exc))
+            self.warnings.append("Failed to store starterfile.pseudo: {}".format(exc))
+            print("  ⚠ Could not store starterfile: {}".format(exc))
     
     # ==================== MODE B: Existing Project ====================
     

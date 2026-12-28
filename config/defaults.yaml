@@ -60,6 +60,12 @@ paths:
   # Default SQLite data-storage folder for generated target projects.
   # Override via the CODE_ASSISTANT_DATA_DIR / DATA_DIR env vars or --data-dir.
   data_dir: "data"
+  # Project Assistant memory root: chat runs under chat_runs_raw/, summary
+  # cells (CODE*NCELL.json) directly here. Override via OM_MEMORY_DIR.
+  memory_dir: "~/.sam_ai/external/om_coder/memory"
+  # Where the post-builder cleanup moves converted .pseudo files.
+  # Override via OM_PSEUDO_OUTPUTS_DIR.
+  pseudo_outputs_dir: "~/.sam_ai/external/om_coder/outputs/pseudo"
   config_dir: "./config"
   docs_dir: "./docs"
   tests_dir: "./tests"

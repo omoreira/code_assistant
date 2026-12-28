@@ -110,6 +110,15 @@ DEFAULT_DATA_DIR = "data"
 DEFAULT_DOCS_DIR = "./docs"
 DEFAULT_TESTS_DIR = "./tests"
 
+#: Project Assistant memory root: chat-run archives live in ``chat_runs_raw/``
+#: and summary cells (``CODE*NCELL.json``) directly in this folder. Overridable
+#: via `paths.memory_dir` in config/defaults.yaml, the OM_MEMORY_DIR environment
+#: variable, or an explicit override. See shared.paths_config.
+DEFAULT_MEMORY_DIR = "~/.sam_ai/external/om_coder/memory"
+#: Where the post-builder cleanup moves converted ``.pseudo`` files.
+#: Overridable via `paths.pseudo_outputs_dir` or OM_PSEUDO_OUTPUTS_DIR.
+DEFAULT_PSEUDO_OUTPUTS_DIR = "~/.sam_ai/external/om_coder/outputs/pseudo"
+
 # Logging Configuration
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_FORMAT = "%(asctime)s - %(name)s - %(levelname)s - %(message)s"

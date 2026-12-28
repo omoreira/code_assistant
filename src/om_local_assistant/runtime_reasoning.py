@@ -209,16 +209,14 @@ def build_prompt(rule_text: str, question: str, context: str, root: str) -> str:
     )
 
 
-_STATUS_LINE = re.compile(r"^#\s*STATUS\s*:.*$", re.MULTILINE | re.IGNORECASE)
-
-
 def build_draft_prompt(request: str, root: str) -> str:
     """Prompt asking the model for a starterfile (``.pseudo``) draft."""
     return (
         "Draft a starterfile (`.pseudo`) for the project at {root}.\n"
         "Request: {request}\n\n"
         "Use exactly this structure:\n"
-        "# STATUS: DRAFT\n\n"
+        "# project_id: <project name>\n"
+        "# status: tmp\n\n"
         "# REPOMAP\n<one line per directory, or NONE>\n\n"
         "# DATABASES\nNONE\n\n"
         "# PSEUDOCODE\n"
@@ -233,16 +231,22 @@ def build_draft_prompt(request: str, root: str) -> str:
     ).format(root=root, request=request)
 
 
-def normalise_draft(text: str) -> str:
-    """Clean a model draft: no fences, status forced to ``DRAFT``."""
+def normalise_draft(text: str, project_id: str = "") -> str:
+    """Clean a model draft: no fences, header forced to ``status: tmp``.
+
+    The header carries ``# project_id`` (the project folder name) and
+    ``# status: tmp`` — the draft lives in the tmp workspace until the user
+    approves it and sets ``# status: approved``.
+    """
     from om_local_assistant.changes import strip_fences
+    from shared import pseudo_header
 
     body = strip_fences(text or "").strip()
-    if _STATUS_LINE.search(body):
-        body = _STATUS_LINE.sub("# STATUS: DRAFT", body, count=1)
-    else:
-        body = "# STATUS: DRAFT\n\n" + body
-    return body + "\n"
+    return pseudo_header.set_header(
+        body,
+        project_id=project_id or None,
+        status=pseudo_header.STATUS_TMP,
+    )
 
 
 def validate_citations(root, text: str) -> List[Citation]:

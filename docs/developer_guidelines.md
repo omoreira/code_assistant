@@ -44,10 +44,12 @@ their prior working-directory behavior when neither is present.
 
 ### Treat pseudo files according to their purpose
 
-- `starterfile.pseudo` contains an optional `# PATHS` section (`root` +
-  `data_dir`), an optional `# REPOMAP`, an optional `# DATABASES` section,
-  source-code `# PSEUDOCODE` entries, optionally `# SPECIFICATIONS` artifacts,
-  and a `# STATUS:` approval marker. A section body of `NONE` means "no items".
+- `starterfile.pseudo` contains two header fields — `# project_id: <name>` and
+  `# status: tmp | approved | converted` (`shared.pseudo_header`) — then an
+  optional `# PATHS` section (`root` + `data_dir`), an optional `# REPOMAP`, an
+  optional `# DATABASES` section, source-code `# PSEUDOCODE` entries and
+  optionally `# SPECIFICATIONS` artifacts. The legacy `# STATUS: APPROVED`
+  marker still reads as `approved`. A section body of `NONE` means "no items".
 - `patch.pseudo` contains `#PATCHES` unified diffs and `#NEW SCRIPTS` complete
   file contents.
 - `ui/uidesign.pseudo` describes a UI to be generated inside the target
@@ -161,8 +163,11 @@ because generation completed.
 
 `StarterfileCreator` creates a portable starter specification. `Pipeline`
 (preflight → `code_starter` → `code_analyzer` → `repo_documenter`) is the
-recommended entry point: preflight runs `pseudocode_analyzer` and requires a
-`# STATUS: APPROVED` marker before any generation. `PseudocodeRenderer` reads
+recommended entry point: preflight runs `pseudocode_analyzer` and requires an
+approved status (`# status: approved`, or the legacy `# STATUS: APPROVED`)
+before any generation. On overall success the post-build cleanup rewrites the
+header to `# status: converted` and moves the file to the pseudo outputs
+folder (`paths.pseudo_outputs_dir`). `PseudocodeRenderer` reads
 REPOMAP directories, creates specification artifacts, creates source paths
 from PSEUDOCODE headers, creates SQLite databases from `# DATABASES` (through
 `sql_schema_creator` and `data_handler`), and converts source pseudocode. The
@@ -174,9 +179,11 @@ Project-root precedence is an explicit `project_root` argument > `# PATHS root`
 (relative to the starterfile) > the current working directory. Declared
 `ENV_VARS` fields produce a `.env.example` at the project root (only when
 present; existing files are preserved). On
-success the renderer archives the starterfile to `tmp/` with a timestamp
-(formerly it deleted the file); the pipeline defers that archive until every
-stage has succeeded. The renderer preserves existing specification files and
+success the renderer marks the starterfile `# status: converted` and moves it
+to the pseudo outputs folder (`store_converted_pseudofile`; formerly it
+archived the file to `tmp/` and still earlier deleted it); the pipeline defers
+that cleanup until every stage has succeeded. `archive_starterfile` is kept for
+callers that still want the old `tmp/` archive. The renderer preserves existing specification files and
 expects source files to be empty before conversion. Sections whose body is
 `NONE` are treated as empty.
 

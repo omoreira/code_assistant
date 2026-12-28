@@ -8,7 +8,8 @@ set one section at a time and render the file without prompts.
 
 Canonical rendered output::
 
-    # STATUS: APPROVED
+    # project_id: <project name>
+    # status: approved
 
     # PATHS
     root: .
@@ -26,9 +27,9 @@ Canonical rendered output::
     OUTPUT: ...
     TASK: ...
 
-The ``# STATUS: APPROVED`` marker is written first so it can never leak into a
-section body. ``REPOMAP``, ``DATABASES`` and ``PSEUDOCODE`` are always emitted
-(``NONE`` when empty) because
+The ``# project_id`` / ``# status`` header is written first so it can never leak
+into a section body (see :mod:`shared.pseudo_header`). ``REPOMAP``, ``DATABASES``
+and ``PSEUDOCODE`` are always emitted (``NONE`` when empty) because
 :class:`code_analyzer.pseudocode_analyzer.PseudocodeAnalyzer` requires all three
 sections to be present.
 """
@@ -39,16 +40,17 @@ import re
 from pathlib import Path
 from typing import Dict, Optional
 
+from shared import pseudo_header
+
 from .starterfile_paths import parse_text_paths
 
 #: Sections the analyzer requires to be present (bodies may be ``NONE``).
 REQUIRED_SECTIONS = ("REPOMAP", "DATABASES", "PSEUDOCODE")
 
 #: The approval marker that gates ``code_starter.pipeline``.
-STATUS_LINE = "# STATUS: APPROVED"
+STATUS_LINE = "# status: approved"
 
 _SECTION_HEADER = re.compile(r"^#\s+([A-Za-z_][A-Za-z0-9_ ]*?)\s*$")
-_STATUS_MARKER = re.compile(r"^#\s*STATUS\s*:\s*([A-Za-z0-9_]+)\s*$", re.IGNORECASE)
 
 
 def split_sections(text: str) -> Dict[str, str]:
@@ -83,10 +85,12 @@ class StarterfileBuilder:
         *,
         root: str = ".",
         data_dir: str = "data",
+        project_id: Optional[str] = None,
     ) -> None:
         self.path = Path(path)
         self.root = root or "."
         self.data_dir = data_dir or "data"
+        self.project_id = project_id or ""
         self.repomap = ""
         self.databases = ""
         self.pseudocode = ""
@@ -114,11 +118,10 @@ class StarterfileBuilder:
         self.repomap = sections.get("REPOMAP", self.repomap)
         self.databases = sections.get("DATABASES", self.databases)
         self.pseudocode = sections.get("PSEUDOCODE", self.pseudocode)
-        self.approved = any(
-            (_STATUS_MARKER.match(line) is not None
-             and _STATUS_MARKER.match(line).group(1).upper() == "APPROVED")
-            for line in text.splitlines()
-        )
+        self.approved = pseudo_header.is_approved(text)
+        header = pseudo_header.read_header(text)
+        if header["project_id"] and not self.project_id:
+            self.project_id = header["project_id"]
         return self
 
     # -- section access --------------------------------------------------
@@ -147,9 +150,15 @@ class StarterfileBuilder:
         self.data_dir = data_dir or "data"
 
     # -- rendering -------------------------------------------------------
+    def _project_id(self) -> str:
+        """The project name used for ``# project_id`` (root folder name)."""
+        if self.project_id:
+            return self.project_id
+        return Path(self.root).expanduser().name or self.path.resolve().parent.name
+
     def render(self) -> str:
         """Return the full starterfile text."""
-        parts = [STATUS_LINE, "", "# PATHS"]
+        parts = ["# project_id: {}".format(self._project_id()), STATUS_LINE, "", "# PATHS"]
         parts.append("root: {}".format(self.root))
         parts.append("data_dir: {}".format(self.data_dir))
         for name, body in (

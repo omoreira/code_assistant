@@ -74,6 +74,16 @@ def main(argv=None) -> int:
         default="",
         help="Approval hash printed with the proposal",
     )
+    parser.add_argument(
+        "--memory-dir",
+        default=None,
+        help="Chat-run/summary folder (default: OM_MEMORY_DIR, config paths.memory_dir)",
+    )
+    parser.add_argument(
+        "--no-archive",
+        action="store_true",
+        help="Do not write this run into the chat-run archive",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.root).expanduser()
@@ -96,7 +106,13 @@ def main(argv=None) -> int:
         print("Applied: {}".format(", ".join(changed)))
         return 0
 
-    assistant = ProjectAssistant(root, use_llm=not args.no_llm, rules_dir=args.rules_dir)
+    assistant = ProjectAssistant(
+        root,
+        use_llm=not args.no_llm,
+        rules_dir=args.rules_dir,
+        memory_dir=args.memory_dir,
+        archive=not args.no_archive,
+    )
     if args.validate:
         return _validate(assistant, args.validate)
 
@@ -114,7 +130,7 @@ def main(argv=None) -> int:
             return 1
         print(draft.validation.get("markdown", ""))
         print("Draft written to: {}".format(draft.path))
-        print("Edit it (set '# STATUS: APPROVED' when you are happy), then run:")
+        print("Edit it (set '# status: approved' when you are happy), then run:")
         print("  python -m om_local_assistant --root {} --validate {}".format(root, draft.path))
         return 0
 
