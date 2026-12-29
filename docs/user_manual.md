@@ -477,8 +477,26 @@ Pages:
   without LLM explanation). A `patch.pseudo` plan is embedded in the report;
   leave *Apply the patch plan before analysis* off to review and apply patches
   from the report overlay instead.
-- **Patcher** — a context-aware chat that reads project files and proposes
-  `patch.pseudo` changes, validated with a dry run before you apply them.
+- **Project Assistant** — the local rule-following assistant
+  (`om_local_assistant`): every question gets an R0 plan first, is routed to
+  R1/R2/R3, and every `path:line` it cites is validated. A `patch.pseudo` block
+  becomes a proposal in `tmp/om_assistant/` that changes nothing until you press
+  **Apply patch**; the **Draft a starterfile (.pseudo)** box writes
+  `tmp/om_assistant/draft.pseudo`. **Attach a document (.md / .txt / .rst)**
+  adds a markdown or plaintext file to the model context for the session — the
+  file shows as a `📎` chip above the chat input (`📎 notes.md — ~1240 tokens`)
+  until you press **Remove**, may come from outside the project root (the pick
+  is the authorization), and is refused for secret-like names (`.env`, `*.pem`,
+  `*.key`, `id_rsa*`, `credentials`). Each document is capped at **2000 tokens**
+  and 20 000 bytes. The token count uses the model's real tokenizer from
+  `transformers` when the optional extra is installed
+  (`pip install -e ".[tokenizer]"`; the tokenizer is fetched from the Hugging
+  Face Hub once and cached — set `OM_TOKENIZER` or `tokenizer.hf_repo` to pick
+  another), and a word/punctuation estimate otherwise. A cut document ends
+  with `[attachment truncated at 2000 tokens]` and its chip says
+  `(truncated at 2000)`. At most **5 documents** can be attached at once. Each
+  question records the attached documents in the chat run's `input_files`
+  field.
 
 All LLM-backed features require a reachable local Ollama server; the app
 hard-blocks with a message when it is unavailable. Application logic stays in

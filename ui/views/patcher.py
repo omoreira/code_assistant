@@ -15,6 +15,16 @@ Every browser session is one chat run: the exchange is appended to
 ``<memory_root>/chat_runs_raw/CODE<run_id>.json`` (see
 :mod:`om_local_assistant.chat_archive`), and the most recent summary cell is
 loaded as context when the session starts.
+
+**Attach a document** (``.md``, ``.markdown``, ``.txt``, ``.rst``): the chosen
+file's text joins the model context for every question in the session; pick a
+new one for any question and remove it again with **Remove**. The file may live
+outside the project root (the pick is the authorization); secret-like names are
+still refused, each document is capped at :data:`tools.MAX_ATTACH_TOKENS`
+tokens (an estimate) and :data:`tools.MAX_ATTACH_BYTES` bytes, and at most
+:data:`tools.MAX_ATTACHMENTS` documents can be attached at once. Every question
+records the currently attached documents in the chat run's ``input_files``
+field.
 """
 
 from __future__ import annotations
@@ -27,6 +37,7 @@ import streamlit as st
 from core import paths as ui_paths
 from core.local_path_picker import render_path_picker
 from om_local_assistant import changes
+from om_local_assistant import tools
 from om_local_assistant.continuity_spine import ProjectAssistant
 from om_local_assistant.continuity_spine import render as render_result
 
@@ -64,6 +75,7 @@ def _init_state() -> None:
     ss.setdefault("pa_draft", None)
     ss.setdefault("pa_assistant", None)
     ss.setdefault("pa_run_id", "")
+    ss.setdefault("pa_attachments", [])
 
 
 def _assistant(ss, root: Path) -> ProjectAssistant:
@@ -169,6 +181,68 @@ def _render_draft(ss, root: Path) -> None:
         st.rerun()
 
 
+def _render_attachments(ss, root: Path) -> None:
+    """Attach plaintext documents to the conversation and show what is attached."""
+    with st.expander("Attach a document (.md / .txt / .rst)"):
+        st.caption(
+            "The document's text is added to what the model sees for every "
+            "question in this session. It may live outside the project root; "
+            "secret-like files are refused. Each document is capped at ~{} "
+            "tokens (an estimate) and {} bytes, and at most {} documents can "
+            "be attached at once.".format(
+                tools.MAX_ATTACH_TOKENS,
+                tools.MAX_ATTACH_BYTES,
+                tools.MAX_ATTACHMENTS,
+            )
+        )
+        render_path_picker("Document path", "pa_attach_path", "file", str(root))
+        if len(ss.pa_attachments) >= tools.MAX_ATTACHMENTS:
+            st.info(
+                "{} documents are already attached — remove one to add "
+                "another.".format(tools.MAX_ATTACHMENTS)
+            )
+        elif st.button("Attach document"):
+            raw = str(ss.get("pa_attach_path", "")).strip()
+            if not raw:
+                st.warning("Type or browse for a file first.")
+            else:
+                try:
+                    info = tools.attachment_info(raw, root)
+                except tools.ToolError as exc:
+                    st.error("Cannot attach: {}".format(exc))
+                else:
+                    if any(item["path"] == info["path"] for item in ss.pa_attachments):
+                        st.info("`{}` is already attached.".format(info["label"]))
+                    else:
+                        ss.pa_attachments.append(
+                            {
+                                "path": info["path"],
+                                "label": info["label"],
+                                "tokens": info["tokens"],
+                                "truncated": info["truncated"],
+                            }
+                        )
+                        st.rerun()
+
+    if not ss.pa_attachments:
+        return
+    st.caption("Attached to this session:")
+    for index, item in enumerate(list(ss.pa_attachments)):
+        col_label, col_remove = st.columns([6, 1], vertical_alignment="center")
+        col_label.markdown(
+            "📎 `{}` — ~{} tokens{}".format(
+                item["label"],
+                item["tokens"],
+                " (truncated at {})".format(tools.MAX_ATTACH_TOKENS)
+                if item.get("truncated")
+                else "",
+            )
+        )
+        if col_remove.button("Remove", key="pa_attach_remove_{}".format(index)):
+            del ss.pa_attachments[index]
+            st.rerun()
+
+
 def render() -> None:
     _init_state()
     st.header("Project Assistant")
@@ -201,17 +275,22 @@ def render() -> None:
             ss.pa_draft = _draft_dict(drafted)
             st.rerun()
 
+    _render_attachments(ss, root)
+
     question = st.chat_input("Ask about the project…")
     if not question:
         return
 
+    attached = [item["path"] for item in ss.pa_attachments]
     ss.pa_messages.append({"role": "user", "content": question})
     with st.chat_message("user"):
         st.markdown(question)
+        for item in ss.pa_attachments:
+            st.caption("📎 {}".format(item["label"]))
 
     with st.chat_message("assistant"):
         with st.spinner("Thinking…"):
-            result = assistant.answer(question)
+            result = assistant.answer(question, input_files=attached or None)
         text = render_result(result)
         st.markdown(text)
         if result.proposal is not None:

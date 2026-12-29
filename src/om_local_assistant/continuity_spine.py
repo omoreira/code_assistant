@@ -136,7 +136,7 @@ class ProjectAssistant:
         result.run_id = self.run_id
 
     # -- R0: the plan comes first -------------------------------------------
-    def plan(self, question: str) -> Plan:
+    def plan(self, question: str, attachments=None) -> Plan:
         """The R0 plan for ``question`` (no side effects)."""
         found = tools.referenced_paths(self.root, question)
         decided = reasoning.route(question, has_code_context=bool(found))
@@ -144,21 +144,31 @@ class ProjectAssistant:
             "state the plan (R0)",
             "gather read-only context: file listing, named files, report, pseudo validation",
         ]
+        dependencies = [
+            "project root readable",
+            "local model reachable (unless --no-llm)",
+        ]
+        if attachments:
+            labels = [
+                tools.attachment_label(path, self.root)
+                for path in attachments[: tools.MAX_ATTACHMENTS]
+            ]
+            tasks.insert(1, "read attached document(s): {}".format(", ".join(labels)))
+            dependencies.insert(1, "attached document(s) readable plaintext")
         if self.use_llm:
             tasks.append("ask the {} model ({})".format(decided.rule, decided.role))
             tasks.append("validate every path:line the model cites")
         tasks.append("report the answer — project code is not modified")
         risks = ["the model may be wrong; citations are validated, never trusted"]
+        if attachments:
+            risks.append("attached documents are prompt text; they are sent to the model")
         if not self.use_llm:
             risks.append("--no-llm: no model is called, only the gathered context is shown")
         return Plan(
             goal=question,
             rule=decided.rule,
             tasks=tasks,
-            dependencies=[
-                "project root readable",
-                "local model reachable (unless --no-llm)",
-            ],
+            dependencies=dependencies,
             risks=risks,
         )
 
@@ -171,7 +181,7 @@ class ProjectAssistant:
             return tools.latest_report(self.root)
         return None
 
-    def gather(self, question: str) -> Dict[str, Any]:
+    def gather(self, question: str, attachments=None) -> Dict[str, Any]:
         """Read-only context for ``question``: notes for the user, text for the model."""
         notes: List[str] = []
         parts: List[str] = []
@@ -182,6 +192,38 @@ class ProjectAssistant:
             "Project files ({} readable, first 40):\n{}".format(len(files), listing)
         )
         notes.append("listed {} readable file(s)".format(len(files)))
+
+        chosen = list(attachments or [])
+        if len(chosen) > tools.MAX_ATTACHMENTS:
+            notes.append(
+                "only the first {} attachment(s) are used ({} given)".format(
+                    tools.MAX_ATTACHMENTS, len(chosen)
+                )
+            )
+        for attachment in chosen[: tools.MAX_ATTACHMENTS]:
+            label = tools.attachment_label(attachment, self.root)
+            try:
+                info = tools.attachment_info(attachment, self.root)
+            except tools.ToolError as exc:
+                notes.append("skipped attachment {}: {}".format(label, exc))
+                continue
+            parts.append(
+                "Attached document {} (chosen by the user, ~{} tokens{}):\n```\n{}\n```".format(
+                    label,
+                    info["tokens"],
+                    ", truncated" if info["truncated"] else "",
+                    info["text"],
+                )
+            )
+            notes.append(
+                "attached {} (~{} tokens{})".format(
+                    label,
+                    info["tokens"],
+                    ", truncated at {} tokens".format(tools.MAX_ATTACH_TOKENS)
+                    if info["truncated"]
+                    else "",
+                )
+            )
 
         for rel in tools.referenced_paths(self.root, question):
             if rel.endswith(".json") and "analyzer_report" in rel:
@@ -222,9 +264,13 @@ class ProjectAssistant:
         The exchange is appended to the session's chat-run file (see
         :mod:`chat_archive`); a new session starts on the first question and
         loads the most recent summary cell (``CODE*NCELL.json``) as context.
-        ``input_files`` are the files the user attached to this question.
+        ``input_files`` are the documents the user attached to this question
+        (``.md`` / ``.markdown`` / ``.txt`` / ``.rst``, inside or outside the
+        project root); their text is read into the context, their labels are
+        shown in the context notes and recorded in the archive.
         """
-        plan = self.plan(question)
+        attachments = list(input_files or [])
+        plan = self.plan(question, attachments=attachments)
         decided = reasoning.route(
             question, has_code_context=bool(tools.referenced_paths(self.root, question))
         )
@@ -233,7 +279,7 @@ class ProjectAssistant:
         )
         if self.archive and self.use_llm and not self.run_id:
             self.start_session()
-        gathered = self.gather(question)
+        gathered = self.gather(question, attachments=attachments)
         if self.summary_doc is not None and self.summary_path is not None:
             gathered["text"] = "Previous session summary cell {}:\n{}\n\n{}".format(
                 self.summary_path.name,
@@ -270,7 +316,10 @@ class ProjectAssistant:
                 reply.error, gathered["text"]
             )
         if self.archive and self.use_llm:
-            self._archive(result, question, input_files)
+            labels = [
+                tools.attachment_label(path, self.root) for path in attachments
+            ]
+            self._archive(result, question, labels or None)
         return result
 
     # -- R3: drafting a starterfile into the workspace ----------------------

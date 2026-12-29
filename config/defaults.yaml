@@ -71,6 +71,14 @@ paths:
   tests_dir: "./tests"
   shared_dir: "./shared"
 
+tokenizer:
+  # Hugging Face repo whose tokenizer counts the 2000-token attachment cap
+  # (needs the optional extra: pip install -e ".[tokenizer]").
+  # "" = derive it from llm.models.analysis (prefix map in
+  # om_local_assistant.tools.TOKENIZER_REPOS); "off" = word/punctuation
+  # estimate. Override via OM_TOKENIZER.
+  hf_repo: ""
+
 logging:
   level: "INFO"
   format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"

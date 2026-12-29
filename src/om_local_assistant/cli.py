@@ -3,6 +3,7 @@
 Usage::
 
     python -m om_local_assistant --root PATH "question"
+    python -m om_local_assistant --root PATH --attach notes.md "question"
     python -m om_local_assistant --root PATH --draft "a CLI todo app"
     python -m om_local_assistant --root PATH --validate tmp/om_assistant/draft.pseudo
     python -m om_local_assistant --root PATH --approve tmp/om_assistant/proposal.pseudo --hash HASH
@@ -84,6 +85,14 @@ def main(argv=None) -> int:
         action="store_true",
         help="Do not write this run into the chat-run archive",
     )
+    parser.add_argument(
+        "--attach",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="Attach a plaintext document (.md/.markdown/.txt/.rst) to the "
+        "question; may be outside the project root (repeatable)",
+    )
     args = parser.parse_args(argv)
 
     root = Path(args.root).expanduser()
@@ -134,7 +143,7 @@ def main(argv=None) -> int:
         print("  python -m om_local_assistant --root {} --validate {}".format(root, draft.path))
         return 0
 
-    result = assistant.answer(question)
+    result = assistant.answer(question, input_files=args.attach or None)
     print(render(result), flush=True)
     return 0 if result.ok else 1
 

@@ -51,6 +51,26 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
   memory folder (`~/.sam_ai/external/om_coder/memory/chat_runs_raw/`,
   `OM_MEMORY_DIR`), and the newest summary cell (`CODE*NCELL.json`) is loaded
   as context when a session starts.
+  **Attach a document (.md / .txt / .rst)** under the chat adds a markdown or
+  plaintext file to the model context: type or browse for a path, press
+  **Attach document**, and the file shows as a `📎` chip above the chat input
+  (`📎 notes.md — ~1240 tokens`) until you press **Remove**. Attachments stay
+  for the whole session, can be added for any question, and may live
+  **outside** the project root (the pick is the authorization); secret-like
+  names (`.env`, `*.pem`, `*.key`, `id_rsa*`, `credentials`) are refused
+  outright. **Each document is capped at 2000 tokens** (`MAX_ATTACH_TOKENS`)
+  and 20 000 bytes. Tokens are counted with the model's **real tokenizer**
+  from `transformers` when available — the optional `tokenizer` extra
+  (`pip install -e ".[tokenizer]"`), repo derived from the configured
+  `analysis` model via `tools.TOKENIZER_REPOS`, overridable with `OM_TOKENIZER`
+  or `tokenizer.hf_repo` in `config/defaults.yaml`; the tokenizer is
+  downloaded from the Hugging Face Hub once and cached. Without
+  `transformers` (or offline) it falls back to a word/punctuation estimate —
+  either way the count is shown as `~N tokens`. A cut document ends with
+  `[attachment truncated at 2000 tokens]` (cut on a token boundary) and its
+  chip says `(truncated at 2000)`. At most **5 documents**
+  (`MAX_ATTACHMENTS`) can be attached at once. Each question records the
+  currently attached documents in the chat run's `input_files` field.
 - **Starter** -- build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Creating one is gated
   on the **project name**: enter it first, then scan/create — the header gets

@@ -40,6 +40,11 @@ dev = [
     "pylint>=2.13",
     "ipython>=8.0",
 ]
+# Optional: real model tokenizer for the Project Assistant attachment cap
+# (falls back to a word/punctuation estimate when not installed).
+tokenizer = [
+    "transformers>=4.40",
+]
 
 [project.urls]
 Homepage = "https://github.com/omoreira/code_assistant"
