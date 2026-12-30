@@ -42,8 +42,9 @@ part of the current release.
   single code-devoided file into real code for its extension. It can also
   produce a JSON assistant contract from a text/Markdown requirements file and
   output examples in a directory.
-- **`code_builder`** turns the `*.py.pseudo` placeholders created by the
-  skeleton into real code, regenerates the shell scripts, creates the
+- **`code_builder`** turns the `*.pseudo` placeholders created by the
+  skeleton into real code (phase one: your pseudocode; phase two: the
+  `status: auto_complete` functional files), regenerates the shell scripts, creates the
   `# DATABASES` schemas, and archives each converted placeholder under
   `<project>/tmp/pseudo/` for comparison. Existing targets are skipped, so a
   rerun never clobbers hand-edited code.
@@ -342,7 +343,7 @@ code_assistant/
 ├── src/
 │   ├── code_starter/        # Project scaffolding and source generation
 │   ├── code_converter/      # Research notes to patch pseudocode
-│   ├── code_builder/        # Placeholders (*.py.pseudo) to real code
+│   ├── code_builder/        # Placeholders (*.pseudo) to real code, two phases
 │   ├── code_analyzer/       # Patch parsing/application, repo analysis report
 │   ├── code_refractor/      # Structural refactoring tools
 │   ├── ui_builder/          # Target-repository UI generation

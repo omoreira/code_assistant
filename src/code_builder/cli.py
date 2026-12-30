@@ -40,7 +40,7 @@ def _llm(model: Optional[str], endpoint: Optional[str]):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="code_builder",
-        description="Build real code from *.py.pseudo placeholders.",
+        description="Build real code from *.pseudo placeholders (two phases).",
     )
     parser.add_argument("project_root", help="Project root to build")
     parser.add_argument(
@@ -113,6 +113,13 @@ def main(argv=None) -> int:
         )
     for name in result.skipped:
         print("  skipped    {} (target already exists)".format(name), flush=True)
+    for name in result.auto_completed:
+        print("  generated  {} (auto_complete)".format(name), flush=True)
+    for item in result.auto_failed:
+        print(
+            "  FAILED     {}: {}".format(item["placeholder"], item["error"]),
+            flush=True,
+        )
     for name in result.excluded:
         print("  excluded   {} (not selected)".format(name), flush=True)
     for item in result.archive_errors:

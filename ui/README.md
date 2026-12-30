@@ -74,20 +74,25 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
 - **Starter** -- build a `starterfile.pseudo` one section at a time
   (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Creating one is gated
   on the **project name**: enter it first, then scan/create — the header gets
-  `# project_id: <name>` and `# status: approved`. Each section has a
-  **Verify** button; once it passes, a **Save** button merges it into the file,
-  and **Initialize repo** runs the `code_starter.skeleton` job as a background
-  process: the repository's default folders
-  (`shared.constants.DEFAULT_REPO_DIRECTORIES`), the `# REPOMAP` folders, empty
-  `*.py.pseudo` placeholders, and the `# DATABASES` schema files.
+  `# project_id: <name>` and `# status: approved`. `# REPOMAP` is edited with a
+  **graphic tree editor** (folders *and* files: ➕ add / ✏ rename / 🗑 delete) or
+  with **Insert example scaffold** (the reference layout of `tmp/STARTFILE.md`,
+  editable). Once **Verify** passes and the file is saved, **Initialize repo**
+  runs the `code_starter.skeleton` job as a background process: exactly the
+  `# REPOMAP` folders, the `*.pseudo` placeholders, and the `# DATABASES`
+  schema files. A placeholder whose file is listed in `# REPOMAP`
+  (`setup.py`, `pyproject.toml`, …) carries `# status: auto_complete`.
 - **Editor** -- write one `*.py.pseudo` placeholder. Edits are **autosaved** on
   change; **Undo**/**Redo** step through the edit history, **Verify pseudocode**
   reports PASS/FAIL, and **Convert to code** converts that single file.
 - **Builder** -- detect what is left to build (pending placeholders, missing
   default scripts, `# DATABASES`, already-built code), warn about empty
   placeholders (auto-skipped), let you trim the lists, then **Build repo** runs
-  `code_builder` as a background job. Converted placeholders are moved to
-  `tmp/pseudo/` for comparison with the generated code.
+  `code_builder` as a background job. The build has two phases: phase one
+  converts the hand-written pseudocode; phase two generates the
+  `status: auto_complete` functional files from the repository as it then is.
+  Converted placeholders are moved to `tmp/pseudo/` for comparison with the
+  generated code.
 - **Analyzer** -- count the Python files and run `code_analyzer.report` as a
   background job (with or without the LLM explanation). A `patch.pseudo` plan
   (`<root>/patch.pseudo` by default, or the typed path) is embedded in the

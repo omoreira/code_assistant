@@ -1,18 +1,19 @@
 """Builder page: detect what is left to build, then build it.
 
-Scans the project root and reports four things:
+Scans the project root and reports:
 
-* ``*.py.pseudo`` placeholders — the ones **to convert** and the **empty** ones,
-  which are warned about and excluded from the build automatically;
+* ``*.pseudo`` placeholders — the hand-written ones **to convert** (phase one),
+  the **``status: auto_complete``** functional files generated after them
+  (phase two), the **empty** ones (warned about and excluded), and the ones
+  whose target already exists (skipped);
 * the default shell scripts (``scripts/setup.sh``, ``scripts/run_<module>.sh``)
   that are still missing;
-* the SQLite databases declared in the starterfile's ``# DATABASES`` section;
-* code that is **already built** (placeholder whose ``*.py`` target exists).
+* the SQLite databases declared in the starterfile's ``# DATABASES`` section.
 
-The user trims the "to convert" and "to build" lists (per session), then
-confirms with **Build repo**, which starts ``python -m code_builder`` as a
-detached job (:mod:`core.activity`). Converted placeholders are moved to
-``<root>/tmp/pseudo`` so the pseudocode can still be compared with the code.
+The user trims the lists (per session), then confirms with **Build repo**,
+which starts ``python -m code_builder`` as a detached job
+(:mod:`core.activity`). Converted placeholders are moved to ``<root>/tmp/pseudo``
+so the pseudocode can still be compared with the code.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 import streamlit as st
 
 from code_builder import builder as code_builder
+from code_builder.auto_complete import is_auto_complete
 from core import activity, job_view
 from core import paths as ui_paths
 from core.local_path_picker import render_path_picker
@@ -90,8 +92,9 @@ def render() -> None:
     _init_state()
     st.header("Builder")
     st.caption(
-        "Detects the `*.py.pseudo` placeholders to convert, the default scripts "
-        "to generate, the `# DATABASES` schema and the code that is already "
+        "Detects the `*.pseudo` placeholders to convert, the `auto_complete` "
+        "functional files generated after them, the default scripts to "
+        "generate, the `# DATABASES` schema and the code that is already "
         "built. Empty placeholders are skipped; drop entries from the lists to "
         "leave them out, then confirm with **Build repo**."
     )
@@ -109,8 +112,11 @@ def render() -> None:
     placeholders = code_builder.find_placeholders(root)
     pending = [p for p in placeholders if not code_builder.target_path(p).exists()]
     built = [p for p in placeholders if code_builder.target_path(p).exists()]
-    empty = [p for p in pending if _is_empty(p)]
-    ready = [p for p in pending if p not in empty]
+    # ``status: auto_complete`` placeholders are *meant* to be empty: the
+    # Builder generates them in phase two, after the pseudocode is converted.
+    auto = [p for p in pending if is_auto_complete(p)]
+    empty = [p for p in pending if p not in auto and _is_empty(p)]
+    ready = [p for p in pending if p not in auto and p not in empty]
 
     expected = code_builder.expected_scripts(root)
     scripts_dir = root / "scripts"
@@ -121,12 +127,12 @@ def render() -> None:
 
     columns = st.columns(3)
     columns[0].metric("Placeholders", len(placeholders))
-    columns[1].metric("To build", len(ready))
-    columns[2].metric("Already built (skipped)", len(built))
+    columns[1].metric("To convert (phase 1)", len(ready))
+    columns[2].metric("Auto-complete (phase 2)", len(auto))
     columns = st.columns(3)
-    columns[0].metric("Empty (skipped)", len(empty))
-    columns[1].metric("Scripts to build", len(missing))
-    columns[2].metric("Scripts already built", len(expected) - len(missing))
+    columns[0].metric("Already built (skipped)", len(built))
+    columns[1].metric("Empty (skipped)", len(empty))
+    columns[2].metric("Scripts to build", len(missing))
 
     if empty:
         st.warning(
@@ -135,6 +141,14 @@ def render() -> None:
                 len(empty), ", ".join("`{}`".format(_rel(p, root)) for p in empty[:5])
             )
             + (" …" if len(empty) > 5 else "")
+        )
+    if auto:
+        st.info(
+            "{} functional file(s) will be generated **after** the pseudocode "
+            "files, from the repository as it then is: {}".format(
+                len(auto), ", ".join("`{}`".format(_rel(p, root)) for p in auto[:5])
+            )
+            + (" …" if len(auto) > 5 else "")
         )
 
     # Selections are per project root: reset them when the root changes.
@@ -150,6 +164,16 @@ def render() -> None:
         default=ready_rel,
         key="builder_selected_placeholders",
         help="Remove an entry to leave its placeholder untouched in this build.",
+    )
+    auto_rel = [_rel(p, root) for p in auto]
+    selected_auto = st.multiselect(
+        "Auto-complete files (generated in phase 2)",
+        options=auto_rel,
+        default=auto_rel,
+        key="builder_selected_auto",
+        help="Functional files (setup.py, pyproject.toml, __init__.py …): the "
+        "Builder writes them after the pseudocode files are converted. Remove "
+        "an entry to skip it in this build.",
     )
     selected_scripts = st.multiselect(
         "Scripts to build",
@@ -172,20 +196,23 @@ def render() -> None:
 
     if not placeholders:
         st.info(
-            "No `*.py.pseudo` placeholders found — create the skeleton on the "
+            "No `*.pseudo` placeholders found — create the skeleton on the "
             "**Starter** page first."
         )
     elif not pending and not missing:
         st.success("Every placeholder already has a code file; the Builder will skip them all.")
 
-    has_work = bool(selected) or bool(selected_scripts) or (
-        ss.builder_build_databases and starterfile.is_file()
+    has_work = (
+        bool(selected)
+        or bool(selected_auto)
+        or bool(selected_scripts)
+        or (ss.builder_build_databases and starterfile.is_file())
     )
     if st.button("Build repo", type="primary", disabled=not has_work):
         skip = [
             rel
-            for rel in ready_rel + [_rel(p, root) for p in empty]
-            if rel not in selected
+            for rel in ready_rel + auto_rel + [_rel(p, root) for p in empty]
+            if rel not in selected and rel not in selected_auto
         ]
         _start_build(root, ss.builder_build_databases, skip, selected_scripts, expected)
         st.rerun()

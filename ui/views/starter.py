@@ -6,13 +6,16 @@ One page, no tabs:
    pre-fills ``# REPOMAP``) or load an existing one. Creating a starterfile is
    gated on the project name: ``# project_id`` and ``# status`` are written to
    its header (see :mod:`shared.pseudo_header`);
-2. view and edit the **final starterfile** in an editable text area;
+2. arrange the **``# REPOMAP``** tree with a graphic editor (folders and files:
+   ➕ add / ✏ rename / 🗑 delete) or an *Insert example scaffold* button, and
+   view and edit the **final starterfile** in an editable text area;
 3. **Verify** checks it and reports PASS/FAIL;
 4. **Save** writes it to disk;
 5. **Initialize repo** creates the skeleton as a detached job
-   (:mod:`core.activity`): the repository's default folders plus the
-   ``# REPOMAP`` ones, empty ``*.py.pseudo`` placeholders for every
-   ``# PSEUDOCODE`` entry, and the database schema placeholders.
+   (:mod:`core.activity`): the ``# REPOMAP`` folders, empty ``*.pseudo``
+   placeholders for every ``# PSEUDOCODE`` entry, one ``<name>.pseudo``
+   placeholder per ``# REPOMAP`` file (``# status: auto_complete`` — the
+   Builder's second phase), and the database schema placeholders.
 
 The placeholders are then filled in via the **Editor** page and converted to
 code on the **Builder** page.
@@ -34,8 +37,11 @@ from core import pseudocode_model as pm
 from core import repomap_tree as rt
 from core.local_path_picker import render_path_picker
 from core.project_scanner import scan_project_root
+from core.repomap_example import example_repomap
 from core.verify import verify_starterfile
 from shared import pseudo_header
+from views.repomap_editor import render_repomap_editor
+from views.repomap_editor import with_repomap
 
 _NONE_TOKENS = {"", "NONE", "EMPTY"}
 
@@ -174,8 +180,10 @@ def _render_counters(text: str) -> None:
     try:
         databases = db_model.parse(_body(text, "DATABASES"))
         modules = pm.parse(_body(text, "PSEUDOCODE"))
+        entries = rt.parse_entries(_body(text, "REPOMAP"))
         counters = [
-            ("Directories", rt.count(rt.parse_text(_body(text, "REPOMAP")))),
+            ("Directories", rt.count(entries) - rt.count_files(entries)),
+            ("Files", rt.count_files(entries)),
             ("Databases", db_model.count(databases)),
             ("Tables", db_model.count_tables(databases)),
             ("Modules", pm.count(modules)),
@@ -213,7 +221,7 @@ def render() -> None:
     st.header("Starter")
     st.caption(
         "Create or edit the starterfile, verify it (PASS/FAIL), save it, then "
-        "run it to create the skeleton: REPOMAP folders and empty `*.py.pseudo` files."
+        "run it to create the skeleton: REPOMAP folders and `*.pseudo` placeholders."
     )
 
     mode = st.radio(
@@ -242,11 +250,29 @@ def render() -> None:
         _render_load(path, ss)
 
     st.divider()
+    st.subheader("REPOMAP tree")
+    col_example, col_hint = st.columns([1, 3])
+    if col_example.button("📋 Insert example scaffold", key="starter_example"):
+        example = example_repomap(ss.starter_project_id)
+        if ss.starter_text.strip():
+            ss.starter_text = with_repomap(ss.starter_text, example)
+        else:
+            ss.starter_text = _template(example, ss.starter_project_id.strip())
+        ss.starter_verify_result = None
+        st.rerun()
+    col_hint.caption(
+        "Replaces the `# REPOMAP` section with the reference layout of "
+        "`tmp/STARTFILE.md` (folders, `setup.py`, `pyproject.toml`, "
+        "`config/defaults.yaml`, …) — edit it freely."
+    )
+    render_repomap_editor()
+
+    st.divider()
     st.subheader("Final starterfile")
     st.caption(
         "View and edit the file. **Verify** reports PASS/FAIL, **Save** writes it "
-        "to disk, and **Initialize repo** creates the folders, the empty "
-        "`*.py.pseudo` placeholders and the database schema files."
+        "to disk, and **Initialize repo** creates the folders, the "
+        "`*.pseudo` placeholders and the database schema files."
     )
     st.text_area("starterfile.pseudo", key="starter_text", height=420)
 

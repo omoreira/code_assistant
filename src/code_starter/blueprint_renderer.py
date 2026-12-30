@@ -18,6 +18,14 @@ import re
 from pathlib import Path
 from typing import Dict, List, Tuple
 
+try:
+    from shared import repomap_lines as rl
+except ImportError:  # Support direct-script execution.
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from shared import repomap_lines as rl
+
 
 def parse_repomap(filepath: str) -> Dict[str, List[str]]:
     """
@@ -27,8 +35,12 @@ def parse_repomap(filepath: str) -> Dict[str, List[str]]:
     Returns dict with structure:
     {
         'directories': ['./code_assistant', './code_assistant/code_starter', ...],
-        'files': []  # retained for backwards compatibility
+        'files': ['repo/config/defaults.yaml', ...]
     }
+
+    ``directories`` is sorted and de-duplicated; ``files`` keeps document order.
+    A file entry (a name with a suffix and no trailing ``/``) never becomes a
+    parent directory.
     """
     try:
         with open(filepath, 'r') as f:
@@ -39,54 +51,38 @@ def parse_repomap(filepath: str) -> Dict[str, List[str]]:
         repomap_match = re.search(r'# REPOMAP\n(.*?)(?=\n#\s+\w|\Z)', content, re.DOTALL)
         if not repomap_match:
             return {'directories': [], 'files': []}
-        
-        repomap_content = repomap_match.group(1)
-        
-        directories = []
-        current_dir_stack = []  # Track directory nesting level
-        
-        for line in repomap_content.split('\n'):
-            if not line.strip() or line.startswith('#'):
-                continue
-            
-            # Calculate indentation level (groups of 4+ spaces or tabs)
-            indent_level = (len(line) - len(line.lstrip())) // 4
-            clean_line = line.strip()
-            
-            if not clean_line:
-                continue
-            
-            # Ignore the tree connector glyphs. Only the entry text and its
-            # indentation determine the directory hierarchy.
-            clean_line = re.sub(r'^[|\-+`_\s]+', '', clean_line).strip()
-            
-            # Extract directory or file name (remove trailing comments)
-            item_name = re.split(r'\s*\(', clean_line)[0].strip()
-            
-            if not item_name:
-                continue
-            
-            # Adjust directory stack based on indentation
-            while len(current_dir_stack) > indent_level:
-                current_dir_stack.pop()
-            
-            # REPOMAP seeds directories only. Entries with file extensions are
-            # ignored; names and connector glyphs never create files.
-            if not item_name.endswith('/') and Path(item_name).suffix:
-                continue
 
-            dir_name = item_name.rstrip('/')
+        repomap_content = repomap_match.group(1)
+
+        directories = []
+        files = []
+        current_dir_stack = []  # Track directory nesting level
+            
+        # shared.repomap_lines owns the line dialect: the leading run of
+        # whitespace, box-drawing glyphs (│ ├ └ ─) and ASCII connectors (| + ` -)
+        # counts as indentation and never as part of the name.
+        for entry in rl.parse_lines(repomap_content):
+            # Adjust directory stack based on indentation
+            while len(current_dir_stack) > entry.level:
+                current_dir_stack.pop()
+
             full_path = (
-                '/'.join(current_dir_stack) + '/' + dir_name
-                if current_dir_stack else dir_name
+                '/'.join(current_dir_stack) + '/' + entry.name
+                if current_dir_stack else entry.name
             )
+            if entry.is_file:
+                # A file entry names a file to create (its placeholder, see
+                # code_starter.skeleton). It never becomes a parent directory.
+                if full_path not in files:
+                    files.append(full_path)
+                continue
             if full_path not in directories:
                 directories.append(full_path)
-            current_dir_stack.append(dir_name)
-        
+            current_dir_stack.append(entry.name)
+
         return {
             'directories': sorted(set(directories)),  # Remove duplicates and sort
-            'files': []
+            'files': files,
         }
     
     except Exception as e:
@@ -132,7 +128,7 @@ Created Directories ({len(created_dirs)}):
 Skipped Directories ({len(skipped_dirs)}):
 {chr(10).join(f'  - {d}' for d in skipped_dirs) if skipped_dirs else '  (none)'}
 
-REPOMAP file entries: ignored (PSEUDOCODE headers define files)
+REPOMAP file entries: placeholders are created by code_starter.skeleton
 """
     
     return True, message

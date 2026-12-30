@@ -45,7 +45,8 @@ their prior working-directory behavior when neither is present.
 ### Treat pseudo files according to their purpose
 
 - `starterfile.pseudo` contains two header fields — `# project_id: <name>` and
-  `# status: tmp | approved | converted` (`shared.pseudo_header`) — then an
+  `# status: tmp | approved | converted` (`shared.pseudo_header`; placeholders
+  may also be `auto_complete`, see below) — then an
   optional `# PATHS` section (`root` + `data_dir`), an optional `# REPOMAP`, an
   optional `# DATABASES` section, source-code `# PSEUDOCODE` entries and
   optionally `# SPECIFICATIONS` artifacts. The legacy `# STATUS: APPROVED`
@@ -83,20 +84,33 @@ are clear; do not use them as miscellaneous catch-all folders.
 
 ### Generated repository layout
 
-Repositories built from a starterfile follow the author's convention, kept in
-one place: `shared.constants.DEFAULT_REPO_DIRECTORIES` — `docs`, `scripts`,
-`config`, `ui`, `assets`, `data`, `benchmark`, `src`, `src/tools`,
-`src/shared`, `src/data_handler`, `src/assistant_contracts`.
+There is **no default repository folder list**: the layout is whatever the
+starterfile's `# REPOMAP` declares. The reference layout (`docs`, `scripts`,
+`config`, `ui`, `data`, `src/…`, `tests`, plus the functional files
+`pyproject.toml`, `README.md`, `setup.py`, `config/defaults.yaml`) lives in
+`ui/core/repomap_example.py` and is offered as an *editable* scaffold —
+**Insert example scaffold** on the Starter page — not applied behind the user's
+back.
 
-`code_starter.skeleton` (**Initialize repo** on the Starter page) creates those
-folders plus the `# REPOMAP` ones, the empty `*.py.pseudo` placeholders, and the
-`# DATABASES` schema files under `src/data_handler/sqlite_schema/`.
-Virtual environments (`venv`, `.venv`) are created by `scripts/setup.sh`, never
-by the skeleton, and are skipped by the scanners. The Builder then converts the
-selected placeholders, generates `scripts/setup.sh` plus `scripts/run_<module>.sh`
-(one per `src/code_<module>/` package), creates the `.db` files, and moves each
-converted placeholder to `tmp/pseudo/` so the pseudocode can still be compared
-with the generated code.
+`code_starter.skeleton` (**Initialize repo** on the Starter page) creates the
+`# REPOMAP` folders, one `*.pseudo` placeholder per `# PSEUDOCODE` entry, one
+`<name>.pseudo` placeholder per `# REPOMAP` **file** (marked
+`# status: auto_complete`), and the `# DATABASES` schema files under
+`src/data_handler/sqlite_schema/`. Virtual environments (`venv`, `.venv`) are
+created by `scripts/setup.sh`, never by the skeleton, and are skipped by the
+scanners.
+
+The Builder then runs two phases (`code_builder.builder.build_repo`):
+
+1. **phase one** converts the selected hand-written placeholders into code;
+2. **phase two** generates the `status: auto_complete` functional files —
+   `setup.py`, `pyproject.toml`, `__init__.py`, configs, tests — from the
+   repository *as phase one left it* (`code_builder.auto_complete`).
+
+It also generates `scripts/setup.sh` plus `scripts/run_<module>.sh` (one per
+`src/code_<module>/` package), creates the `.db` files, and moves each converted
+placeholder to `tmp/pseudo/` so the pseudocode can still be compared with the
+generated code.
 
 
 ## 3. Environment and package layout

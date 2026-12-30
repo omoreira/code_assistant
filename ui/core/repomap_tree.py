@@ -1,63 +1,70 @@
 """Pure helpers to convert between REPOMAP text and an editable tree.
 
-``# REPOMAP`` is an indented directory listing parsed by
-``code_starter.blueprint_renderer.parse_repomap``: four spaces per nesting
-level, tree-connector glyphs ignored, and entries that look like *files*
-(a suffix and no trailing ``/``) are skipped. This module turns that text into a
-nested list of nodes for the UI tree editor and back again, so the editor can
-keep ``st.session_state["sf_repomap"]`` as the single canonical value used by
-verification and saving.
+``# REPOMAP`` is a repository tree listing parsed by
+``code_starter.blueprint_renderer.parse_repomap``: four columns per nesting
+level, with tree-connector glyphs (``├──``, ``└──``, ``│``) treated as drawing
+only: they count towards the indentation, never towards the name. Line parsing
+lives in :mod:`shared.repomap_lines` so this module and ``parse_repomap`` agree
+on every dialect.
 
-A node is a plain dict: ``{"name": str, "children": list[Node]}``.
+A *directory* node is ``{"name": str, "children": list[Node]}``; a *file* node
+(``pyproject.toml``, ``src/tools/math_tools.py``) additionally carries
+``"kind": "file"`` and has no children. :func:`parse_text` keeps the old
+directory-only view (the folder pickers and the scanners want folders);
+:func:`parse_entries` returns both, which is what the tree editor edits.
 """
 
 from __future__ import annotations
 
-import re
-from pathlib import Path
+from typing import List
 
-Node = dict  # {"name": str, "children": list[Node]}
+from shared import repomap_lines as rl
 
-INDENT = 4  # spaces per nesting level (matches parse_repomap)
+Node = dict  # {"name": str, "children": list[Node], "kind"?: "file"}
 
-# Leading tree-connector glyphs used by hand-drawn repo maps: │ ├ └ ─ + ` _ and
-# whitespace. Stripped before the entry name is read.
-_CONNECTOR_RE = re.compile(r"^[|\-+`_\s]+")
-# Trailing "(comment)" annotations, e.g. "src/ (source packages)".
-_COMMENT_RE = re.compile(r"\s*\(")
+INDENT = rl.INDENT  # columns per nesting level (matches parse_repomap)
 
-_NONE_TOKENS = {"", "NONE", "EMPTY"}
+FILE_KIND = "file"
 
 
-def _clean_name(raw: str) -> str | None:
-    """Return the directory name from a raw REPOMAP line, or None if it's a file."""
-    name = _CONNECTOR_RE.sub("", raw.strip()).strip()
-    name = _COMMENT_RE.split(name)[0].strip()
-    if not name:
-        return None
-    # REPOMAP seeds directories only: entries with a file extension are ignored
-    # unless they end with "/" (which protects dotted directory names).
-    if not name.endswith("/") and Path(name).suffix:
-        return None
-    return name.rstrip("/").strip()
+def _node_for(entry: rl.Entry) -> Node:
+    node: Node = {"name": entry.name, "children": []}
+    if entry.is_file:
+        node["kind"] = FILE_KIND
+    return node
 
 
-def parse_text(text: str) -> list[Node]:
-    """Parse REPOMAP text into a list of ``{"name", "children"}`` nodes."""
-    if text is None or text.strip().upper() in _NONE_TOKENS:
+def parse_entries(text: str) -> List[Node]:
+    """Parse REPOMAP text into nodes: directories **and** files."""
+    if text is None or rl.is_none(text):
         return []
 
-    roots: list[Node] = []
-    stack: list[Node] = []  # stack[level] == node owning children at that level
-    for raw in text.splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        level = (len(raw) - len(raw.lstrip())) // INDENT
-        name = _clean_name(raw)
-        if name is None:
-            continue
-        node: Node = {"name": name, "children": []}
-        stack = stack[:level]  # drop deeper levels, keep the parent chain
+    roots: List[Node] = []
+    stack: List[Node] = []  # stack[level] == node owning children at that level
+    for entry in rl.parse_lines(text):
+        node = _node_for(entry)
+        stack = stack[: entry.level]  # drop deeper levels, keep the parent chain
+        if stack:
+            stack[-1]["children"].append(node)
+        else:
+            roots.append(node)
+        if not entry.is_file:  # a file never owns children
+            stack.append(node)
+    return roots
+
+
+def parse_text(text: str) -> List[Node]:
+    """Parse REPOMAP text into ``{"name", "children"}`` *directory* nodes only."""
+    if text is None or rl.is_none(text):
+        return []
+
+    roots: List[Node] = []
+    stack: List[Node] = []  # stack[level] == node owning children at that level
+    for entry in rl.parse_lines(text):
+        if entry.is_file:
+            continue  # the directory view: files are not folders
+        node: Node = {"name": entry.name, "children": []}
+        stack = stack[: entry.level]  # drop deeper levels, keep the parent chain
         if stack:
             stack[-1]["children"].append(node)
         else:
@@ -66,13 +73,24 @@ def parse_text(text: str) -> list[Node]:
     return roots
 
 
+def is_file(node: Node) -> bool:
+    """True when ``node`` is a file entry (it never gets children)."""
+    return node.get("kind") == FILE_KIND
+
+
 def to_text(nodes: list[Node]) -> str:
-    """Serialize a tree back to REPOMAP text (DFS pre-order, 4-space indent)."""
+    """Serialize a tree back to REPOMAP text (DFS pre-order, 4-space indent).
+
+    Directories are written with a trailing ``/`` (which is also what keeps a
+    dotted directory name like ``my.tools`` a directory); files are written as
+    bare names.
+    """
     lines: list[str] = []
 
     def walk(items: list[Node], level: int) -> None:
         for node in items:
-            lines.append(" " * (INDENT * level) + node["name"] + "/")
+            label = node["name"] if is_file(node) else node["name"] + "/"
+            lines.append(" " * (INDENT * level) + label)
             walk(node.get("children", []), level + 1)
 
     walk(nodes, 0)
@@ -80,8 +98,17 @@ def to_text(nodes: list[Node]) -> str:
 
 
 def count(nodes: list[Node]) -> int:
-    """Total number of nodes (directories) in the tree."""
+    """Total number of entries (directories *and* files) in the tree."""
     return sum(1 + count(node.get("children", [])) for node in nodes)
+
+
+def count_files(nodes: list[Node]) -> int:
+    """Number of file entries in the tree."""
+    total = 0
+    for node in nodes:
+        total += 1 if is_file(node) else 0
+        total += count_files(node.get("children", []))
+    return total
 
 
 def find(nodes: list[Node], path: list[int]) -> Node | None:

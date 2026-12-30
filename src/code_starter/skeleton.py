@@ -3,12 +3,23 @@
 **Initialize repo** (the Starter page button, ``python -m code_starter.skeleton``)
 creates:
 
-* the repository's default folders (:data:`shared.constants.DEFAULT_REPO_DIRECTORIES`),
-* the directories listed in ``# REPOMAP``,
-* one **empty** ``*.py.pseudo`` placeholder per ``# PSEUDOCODE`` entry,
+* the directories listed in ``# REPOMAP`` **only** — there is no hidden
+  default folder list: the repository map is whatever the user drew,
+* one ``*.pseudo`` placeholder per ``# PSEUDOCODE`` entry,
+* one ``<name>.pseudo`` placeholder per **file** listed in ``# REPOMAP``
+  (``pyproject.toml`` -> ``pyproject.toml.pseudo``, ``src/tools/x.py`` ->
+  ``src/tools/x.py.pseudo``), unless the pseudo file or the file itself
+  already exists,
 * one SQLite **schema placeholder** per ``# DATABASES`` entry, written to
   ``src/data_handler/sqlite_schema/<database>.sql``. The ``.db`` files
   themselves stay the Builder's job.
+
+Every placeholder this module creates carries the same bare field labels and
+**no invented content** (:data:`PLACEHOLDER_BODY`)::
+
+    INPUT:
+    OUTPUT:
+    TASK:
 
 Filling the placeholders (Editor page) and turning them into real code
 (Builder page: ``code_builder``) are separate steps. Existing directories and
@@ -30,7 +41,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
 from code_starter.blueprint_renderer import parse_repomap
-from shared.constants import DEFAULT_REPO_DIRECTORIES
+from shared import pseudo_header
 
 ProgressFn = Callable[[str, Optional[int], Optional[int]], None]
 
@@ -38,6 +49,28 @@ _PSEUDOCODE_HEADER = re.compile(r"^# PSEUDOCODE\s*$", re.MULTILINE)
 _SPECIFICATIONS_HEADER = re.compile(r"^# SPECIFICATIONS\s*$", re.MULTILINE)
 _FILE_HEADER = re.compile(r"^##\s+(.+?)\s*$")
 PROGRESS_PREFIX = "@@PROGRESS "
+
+#: Body written into a fresh placeholder: the bare field labels the analyzer
+#: requires (TASK/INPUT/OUTPUT) and nothing else -- placeholders never invent
+#: content, the user (or the Builder's ``auto_complete`` phase) fills them.
+PLACEHOLDER_FIELDS = ("INPUT", "OUTPUT", "TASK")
+PLACEHOLDER_BODY = "".join("{}:\n".format(field) for field in PLACEHOLDER_FIELDS)
+
+
+def placeholder_text(project_id: str = "", auto_complete: bool = False) -> str:
+    """Placeholder content; ``auto_complete`` adds the phase-two header.
+
+    A file listed in ``# REPOMAP`` is a *functional* file of the repository
+    (``pyproject.toml``, ``setup.py``, a config, a test): its placeholder is not
+    hand-written pseudocode, so it carries ``# status: auto_complete`` and the
+    Builder generates it in its second phase, once the approved pseudocode
+    files exist.
+    """
+    if not auto_complete:
+        return PLACEHOLDER_BODY
+    header = "# project_id: {}\n".format(project_id) if project_id else ""
+    header += "# status: {}\n\n".format(pseudo_header.STATUS_AUTO_COMPLETE)
+    return header + PLACEHOLDER_BODY
 
 
 def parse_pseudocode_entries(starterfile) -> Dict[str, str]:
@@ -167,27 +200,6 @@ def create_skeleton(
     if not (repomap.get("directories") or []):
         result.notes.append("REPOMAP lists no directories: nothing to create")
 
-    # -- 1b. repository default folders (author's layout convention) ------
-    report("creating default repository folders")
-    for dir_path in DEFAULT_REPO_DIRECTORIES:
-        full = (root / dir_path).resolve()
-        try:
-            full.relative_to(root)
-        except ValueError:  # pragma: no cover - constants cannot escape root
-            continue
-        if full.is_dir():
-            if str(dir_path) not in result.created_dirs and str(
-                dir_path
-            ) not in result.existing_dirs:
-                result.existing_dirs.append(str(dir_path))
-        elif full.is_file():
-            result.warnings.append(
-                "default folder {} is a file: skipped".format(dir_path)
-            )
-        else:
-            full.mkdir(parents=True, exist_ok=True)
-            result.created_dirs.append(str(dir_path))
-
     # -- 2. empty *.py.pseudo placeholders from PSEUDOCODE ---------------
     try:
         entries = parse_pseudocode_entries(starter)
@@ -218,7 +230,7 @@ def create_skeleton(
                     "legacy inline entry migrated to {}".format(placeholder_rel)
                 )
             else:
-                target.touch()
+                target.write_text(PLACEHOLDER_BODY, encoding="utf-8")
                 result.created_placeholders.append(placeholder_rel)
             if legacy and not body:
                 result.warnings.append(
@@ -227,6 +239,45 @@ def create_skeleton(
                     )
                 )
         report("placeholder {}/{}: {}".format(index, total, placeholder_rel), index, total)
+
+    # -- 2b. *.pseudo placeholders for REPOMAP file entries ---------------
+    # A file listed in REPOMAP is a file to create (``pyproject.toml`` ->
+    # ``pyproject.toml.pseudo``). Files that already have a PSEUDOCODE
+    # placeholder (previous step) are left alone, and a file that already
+    # exists is never given a pseudo twin.
+    report("creating placeholders for REPOMAP files")
+    try:
+        project_id = pseudo_header.read_header(
+            starter.read_text(encoding="utf-8")
+        )["project_id"]
+    except OSError:  # pragma: no cover - the starterfile was read above
+        project_id = ""
+    auto_body = placeholder_text(project_id, auto_complete=True)
+    repomap_files = list(repomap.get("files") or [])
+    for file_path in repomap_files:
+        placeholder_rel = file_path + ".pseudo"
+        try:
+            target = (root / placeholder_rel).resolve()
+            target.relative_to(root)
+        except ValueError:
+            result.errors.append("REPOMAP path escapes project root: {}".format(file_path))
+            continue
+        if target.exists():
+            if placeholder_rel not in result.existing_placeholders:
+                result.existing_placeholders.append(placeholder_rel)
+            continue
+        if (root / file_path).exists():
+            continue  # the real file is already there: nothing to scaffold
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(auto_body, encoding="utf-8")
+        if placeholder_rel not in result.created_placeholders:
+            result.created_placeholders.append(placeholder_rel)
+    if repomap_files:
+        result.notes.append(
+            "REPOMAP lists {} file(s): one .pseudo placeholder each".format(
+                len(repomap_files)
+            )
+        )
 
     # -- 3. database schema placeholders from DATABASES -------------------
     databases = _database_count(starter)

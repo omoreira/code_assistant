@@ -3,13 +3,19 @@
 ::
 
     # project_id: code_assistant
-    # status: tmp | approved | converted
+    # status: tmp | approved | auto_complete | converted
 
-* ``tmp``       the file lives in the project's tmp folder (an unapproved draft)
-* ``approved``  the user approved it and the system verified it; the file is
-                saved in the project itself (neither tmp nor an external folder)
-* ``converted`` the builder converted it to code and the post-builder cleanup
-                moved it to the pseudo outputs folder (``paths.pseudo_outputs_dir``)
+* ``tmp``           the file lives in the project's tmp folder (an unapproved draft)
+* ``approved``      the user approved it and the system verified it; the file is
+                    saved in the project itself (neither tmp nor an external folder)
+* ``auto_complete`` a *functional* file of the repository (``setup.py``,
+                    ``pyproject.toml``, ``__init__.py``, a config, a test) whose
+                    content the Builder generates in its second phase, after the
+                    approved pseudocode files have been converted, so the model
+                    sees what the repository actually became. It is **not**
+                    hand-written pseudocode and does not pass the approval gate
+* ``converted``     the builder converted it to code and the post-builder cleanup
+                    moved it to the pseudo outputs folder (``paths.pseudo_outputs_dir``)
 
 The old single-line marker ``# STATUS: APPROVED`` matches the same
 case-insensitive ``status`` field, so files written before these fields existed
@@ -27,11 +33,21 @@ from typing import Dict, Optional
 
 STATUS_TMP = "tmp"
 STATUS_APPROVED = "approved"
+STATUS_AUTO_COMPLETE = "auto_complete"
 STATUS_CONVERTED = "converted"
 #: Every value the ``status`` field may carry.
-STATUS_VALUES = (STATUS_TMP, STATUS_APPROVED, STATUS_CONVERTED)
+STATUS_VALUES = (
+    STATUS_TMP,
+    STATUS_APPROVED,
+    STATUS_AUTO_COMPLETE,
+    STATUS_CONVERTED,
+)
 #: Values that pass the approval gate (README: "system verified").
+#: ``auto_complete`` is deliberately absent: it marks a placeholder the Builder
+#: fills in later, not pseudocode the user approved.
 APPROVED_STATUSES = (STATUS_APPROVED, STATUS_CONVERTED)
+#: Placeholders the Builder generates in phase two (see ``code_builder``).
+AUTO_COMPLETE_STATUSES = (STATUS_AUTO_COMPLETE,)
 
 #: ``# project_id: NAME`` / ``# status: VALUE`` (case-insensitive key).
 FIELD_RE = re.compile(r"^#\s*(project_id|status)\s*:\s*(\S+)\s*$", re.IGNORECASE)
@@ -71,6 +87,11 @@ def status_of(text: str) -> str:
 def is_approved(text: str) -> bool:
     """True when the file carries ``approved`` or ``converted``."""
     return status_of(text) in APPROVED_STATUSES
+
+
+def is_auto_complete(text: str) -> bool:
+    """True when the file is a phase-two placeholder (``status: auto_complete``)."""
+    return status_of(text) in AUTO_COMPLETE_STATUSES
 
 
 def set_header(

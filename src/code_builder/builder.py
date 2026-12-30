@@ -1,4 +1,4 @@
-"""Build the real repository from ``*.py.pseudo`` placeholder files.
+"""Build the real repository from ``*.pseudo`` placeholder files.
 
 Starter creates the skeleton (directories plus empty ``foo.py.pseudo`` files).
 This module turns the selected placeholders into real code with the injected
@@ -8,7 +8,7 @@ section, and writes a JSON build report under ``<project_root>/tmp``.
 
 Rules:
 
-* discovery is a recursive scan for ``*.py.pseudo`` (tool/cache folders such as
+* discovery is a recursive scan for ``*.pseudo`` (tool/cache folders such as
   ``venv``, ``.git``, ``tmp`` are skipped);
 * ``foo.py.pseudo`` builds ``foo.py``; an existing target is **skipped**, so a
   rerun never clobbers code that was already generated or edited by hand;
@@ -48,17 +48,27 @@ SKIP_DIRS = {
     "tmp",
 }
 
+#: The starterfile is the spec, never a placeholder to convert.
+STARTERFILE_NAME = "starterfile.pseudo"
+
 #: ``progress(step, current, total)`` called while the build advances.
 ProgressFn = Callable[[str, Optional[int], Optional[int]], None]
 
 
 def find_placeholders(project_root) -> List[Path]:
-    """Return every ``*.py.pseudo`` placeholder under ``project_root``, sorted."""
+    """Return every placeholder under ``project_root`` (``*.pseudo``), sorted.
+
+    Any ``*.pseudo`` file is a placeholder — ``foo.py.pseudo`` builds ``foo.py``
+    and ``pyproject.toml.pseudo`` builds ``pyproject.toml``. The starterfile
+    itself is not a placeholder and is skipped by name.
+    """
     root = Path(project_root).expanduser()
     if not root.is_dir():
         return []
     found: List[Path] = []
-    for path in root.rglob("*.py.pseudo"):
+    for path in root.rglob("*.pseudo"):
+        if path.name.lower() == STARTERFILE_NAME:
+            continue
         parents = path.relative_to(root).parts[:-1]
         if any(
             part in SKIP_DIRS or part.endswith(".egg-info") for part in parents
@@ -124,6 +134,8 @@ class BuildResult:
     skipped: List[str] = field(default_factory=list)
     failed: List[Dict[str, str]] = field(default_factory=list)
     excluded: List[str] = field(default_factory=list)
+    auto_completed: List[str] = field(default_factory=list)
+    auto_failed: List[Dict[str, str]] = field(default_factory=list)
     archived: List[str] = field(default_factory=list)
     archive_errors: List[Dict[str, str]] = field(default_factory=list)
     scripts: List[str] = field(default_factory=list)
@@ -137,12 +149,21 @@ class BuildResult:
 
     @property
     def ok(self) -> bool:
-        return not self.failed and not self.database_error and not self.script_error
+        return (
+            not self.failed
+            and not self.auto_failed
+            and not self.database_error
+            and not self.script_error
+        )
 
     def summary(self) -> str:
         text = "converted {}, skipped {}, failed {}".format(
             len(self.converted), len(self.skipped), len(self.failed)
         )
+        if self.auto_completed or self.auto_failed:
+            text += ", auto-completed {}, auto-failed {}".format(
+                len(self.auto_completed), len(self.auto_failed)
+            )
         if self.excluded:
             text += ", excluded {}".format(len(self.excluded))
         if self.archived:
@@ -258,8 +279,16 @@ def build_repo(
     scripts: Optional[List[str]] = None,
     build_scripts: bool = True,
     archive: bool = True,
+    build_auto_complete: bool = True,
 ) -> BuildResult:
     """Convert the selected placeholders under ``project_root`` into real code.
+
+    The build has two phases. **Phase one** converts the hand-written
+    placeholders (no ``status: auto_complete`` header) into code. **Phase two**
+    generates the files whose placeholder says ``# status: auto_complete`` —
+    the functional files of the repository (``setup.py``, ``pyproject.toml``,
+    ``__init__.py``, configs, tests) — using the repository as it looks after
+    phase one (``build_auto_complete=False`` skips it).
 
     ``only`` restricts the run to the listed placeholders (project-relative
     paths); ``skip`` excludes them. Both default to "everything". ``scripts``
@@ -284,11 +313,27 @@ def build_repo(
         from shared.llm import LLMInterface
 
         llm = LLMInterface()
+    from code_builder.auto_complete import (
+        AutoCompleteWriter,
+        is_auto_complete,
+        repo_context,
+    )
     from code_converter.pseudofile_converter import PseudofileConverter
 
+    # Phase one converts hand-written (approved) pseudocode; phase two generates
+    # the ``status: auto_complete`` functional files once phase one exists, so
+    # the model sees the repository it is completing.
+    phase_one: List[Path] = []
+    phase_two: List[Path] = []
+    for placeholder in placeholders:
+        if is_auto_complete(placeholder):
+            phase_two.append(placeholder)
+        else:
+            phase_one.append(placeholder)
+
     converter = PseudofileConverter(llm)
-    total = len(placeholders)
-    for index, placeholder in enumerate(placeholders, start=1):
+    total = len(phase_one)
+    for index, placeholder in enumerate(phase_one, start=1):
         rel = _relative(placeholder, root)
         target = target_path(placeholder)
         report("converting {} ({}/{})".format(rel, index, total), index - 1, total)
@@ -328,6 +373,46 @@ def build_repo(
             except OSError as exc:  # archiving must never lose the conversion
                 result.archive_errors.append({"placeholder": rel, "error": str(exc)})
                 report("could not archive {}: {}".format(rel, exc), index, total)
+
+    if build_auto_complete and phase_two:
+        report("auto-completing functional files", 0, len(phase_two))
+        context = repo_context(root, skip_dirs=SKIP_DIRS)
+        writer = AutoCompleteWriter(llm)
+        auto_total = len(phase_two)
+        for index, placeholder in enumerate(phase_two, start=1):
+            rel = _relative(placeholder, root)
+            target = target_path(placeholder)
+            report("auto-completing {} ({}/{})".format(rel, index, auto_total), index - 1, auto_total)
+            if target.exists():
+                result.skipped.append(rel)
+                report("skipped {} (target exists)".format(rel), index, auto_total)
+                continue
+            if _norm(rel) in skip_set or (
+                only_set is not None and _norm(rel) not in only_set
+            ):
+                result.excluded.append(rel)
+                report("excluded {}".format(rel), index, auto_total)
+                continue
+            try:
+                written = writer.write(placeholder, context)
+            except Exception as exc:  # noqa: BLE001 - one bad file must not stop the build
+                result.auto_failed.append({"placeholder": rel, "error": str(exc)})
+                report("auto-failed {}: {}".format(rel, exc), index, auto_total)
+                continue
+            result.auto_completed.append(_relative(Path(written), root))
+            report("auto-completed {}".format(rel), index, auto_total)
+            if archive:
+                try:
+                    archived = archive_placeholder(placeholder, root)
+                    result.archived.append(_relative(archived, root))
+                    report(
+                        "archived {} -> {}".format(rel, _relative(archived, root)),
+                        index,
+                        auto_total,
+                    )
+                except OSError as exc:  # archiving must never lose the generated file
+                    result.archive_errors.append({"placeholder": rel, "error": str(exc)})
+                    report("could not archive {}: {}".format(rel, exc), index, auto_total)
 
     if build_scripts:
         report("building scripts", None, None)

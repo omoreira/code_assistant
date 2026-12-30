@@ -21,18 +21,6 @@ from collections import OrderedDict
 
 
 try:
-    from shared.constants import DEFAULT_REPO_DIRECTORIES
-except ImportError:  # Support direct-script execution.
-    import sys
-
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from shared.constants import DEFAULT_REPO_DIRECTORIES
-
-#: Folders pre-created for a new project (single source of truth:
-#: :data:`shared.constants.DEFAULT_REPO_DIRECTORIES`).
-BASE_DIRECTORIES = DEFAULT_REPO_DIRECTORIES
-
-try:
     from .blueprint_renderer import parse_repomap
 except ImportError:  # Support direct-script execution.
     from blueprint_renderer import parse_repomap
@@ -126,8 +114,8 @@ class StarterfileCreator:
         self.data_dir = data_answer or "data"
         print(f"Data directory set: {self.data_dir}")
 
-        for directory in BASE_DIRECTORIES:
-            self._ensure_project_directory(directory)
+        # No default folder list: the map is what the user declares here (or in
+        # the Starter page's tree editor / example scaffold).
         module_names = input(
             "Module names under src/ (comma-separated, e.g. code_starter, code_analyzer): "
         )
@@ -137,7 +125,7 @@ class StarterfileCreator:
                     self._ensure_module(module)
                 except ValueError as exc:
                     print(exc)
-        print("Standard layout added. REPOMAP contains directory and module names only.")
+        print("REPOMAP contains the declared directory and module names only.")
         print("Script paths and pseudocode are separate PSEUDOCODE entries.")
 
     def _ensure_project_directory(self, relative_path: str) -> str:

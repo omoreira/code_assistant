@@ -106,7 +106,9 @@ New starterfiles have these sections:
   repository, currently `benchmark/benchmark.pseudo` and `ui/uidesign.pseudo`.
 - The header carries `# project_id: <project name>` and
   `# status: tmp | approved | converted`; the pipeline needs `approved` (or
-  `converted`; the older `# STATUS: APPROVED` line still works). Drafts start
+  `converted`; the older `# STATUS: APPROVED` line still works). A placeholder
+  marked `auto_complete` is filled in by the Builder's second phase, not by you.
+  Drafts start
   as `tmp` in `tmp/om_assistant/`; after a successful build the file becomes
   `converted` and moves to `~/.sam_ai/external/om_coder/outputs/pseudo/`
   (`OM_PSEUDO_OUTPUTS_DIR` / `paths.pseudo_outputs_dir`).
@@ -460,19 +462,27 @@ Pages:
   opens the full-size report overlay with its **Code Patches** list (tick
   entries and **Apply selected patches**, or **Re-run analysis**).
 - **Starter** — build a `starterfile.pseudo` one section at a time
-  (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). Each section has a
-  **Verify** button; once it passes, a **Save** button merges it into the file,
-  and **Initialize repo** runs `code_starter.skeleton` as a background job: the
-  default repository folders, the `# REPOMAP` folders, the empty `*.py.pseudo`
-  placeholders and the `# DATABASES` schema files.
+  (`# PATHS`/`# REPOMAP`, `# DATABASES`, `# PSEUDOCODE`). `# REPOMAP` is drawn
+  with a **graphic tree editor** (folders and files — ➕ add, ✏ rename, 🗑 delete)
+  or filled with **Insert example scaffold**, the editable reference layout of
+  `tmp/STARTFILE.md`; the `# REPOMAP` text is generated for you. Each section
+  has a **Verify** button; once it passes, a **Save** button merges it into the
+  file, and **Initialize repo** runs `code_starter.skeleton` as a background
+  job: exactly the `# REPOMAP` folders, the `*.pseudo` placeholders and the
+  `# DATABASES` schema files. There is no hidden default folder list, and a
+  placeholder for a file listed in `# REPOMAP` (`setup.py`, `pyproject.toml`, …)
+  is marked `# status: auto_complete`.
 - **Editor** — write one `*.py.pseudo` placeholder. Changes are autosaved,
   **Undo**/**Redo** step through the edit history, **Verify pseudocode** reports
   PASS/FAIL, and **Convert to code** converts that single file.
-- **Builder** — detects the placeholders to convert, the default scripts to
-  generate (`scripts/setup.sh`, `scripts/run_<module>.sh`), the `# DATABASES`
-  and the code already built; empty placeholders are warned about and skipped.
-  Trim the lists, then **Build repo** converts the code, generates the scripts
-  and creates the databases; converted placeholders are moved to `tmp/pseudo/`.
+- **Builder** — detects the placeholders to convert, the `auto_complete`
+  functional files generated after them, the default scripts to generate
+  (`scripts/setup.sh`, `scripts/run_<module>.sh`), the `# DATABASES` and the code
+  already built; empty placeholders are warned about and skipped. Trim the
+  lists, then **Build repo** runs phase one (convert the pseudocode) and phase
+  two (generate the `auto_complete` files from the repository as it then is),
+  generates the scripts and creates the databases; converted placeholders are
+  moved to `tmp/pseudo/`.
 - **Analyzer** — runs `code_analyzer.report` as a background job (with or
   without LLM explanation). A `patch.pseudo` plan is embedded in the report;
   leave *Apply the patch plan before analysis* off to review and apply patches
