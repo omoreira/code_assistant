@@ -82,17 +82,22 @@ streamlit run ui/om_codeassistant_ui.py --server.port 8504
   `# REPOMAP` folders, the `*.pseudo` placeholders, and the `# DATABASES`
   schema files. A placeholder whose file is listed in `# REPOMAP`
   (`setup.py`, `pyproject.toml`, …) carries `# status: auto_complete`.
+  Counters under the final starterfile read **Directories**, **Files**,
+  **Databases**, **Tables**, **Modules** and **Functions**.
 - **Editor** -- write one `*.py.pseudo` placeholder. Edits are **autosaved** on
   change; **Undo**/**Redo** step through the edit history, **Verify pseudocode**
   reports PASS/FAIL, and **Convert to code** converts that single file.
-- **Builder** -- detect what is left to build (pending placeholders, missing
-  default scripts, `# DATABASES`, already-built code), warn about empty
-  placeholders (auto-skipped), let you trim the lists, then **Build repo** runs
-  `code_builder` as a background job. The build has two phases: phase one
-  converts the hand-written pseudocode; phase two generates the
-  `status: auto_complete` functional files from the repository as it then is.
-  Converted placeholders are moved to `tmp/pseudo/` for comparison with the
-  generated code.
+- **Builder** -- detect what is left to build and split it: **To convert
+  (phase 1)** are the hand-written placeholders, **Auto-complete (phase 2)**
+  the `status: auto_complete` functional files; next to them come **Already
+  built (skipped)**, **Empty (skipped)** (warned about, never built) and
+  **Scripts to build**. Each list has its own multiselect so a phase can be
+  trimmed independently, then **Build repo** runs `code_builder` as a
+  background job. The build has two phases: phase one converts the hand-written
+  pseudocode; phase two generates the `status: auto_complete` functional files
+  from the repository as it then is. An existing target is never overwritten,
+  so a rerun is safe; converted placeholders are moved to `tmp/pseudo/` for
+  comparison with the generated code.
 - **Analyzer** -- count the Python files and run `code_analyzer.report` as a
   background job (with or without the LLM explanation). A `patch.pseudo` plan
   (`<root>/patch.pseudo` by default, or the typed path) is embedded in the

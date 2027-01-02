@@ -15,7 +15,7 @@ functional areas are:
 | Package | Responsibility |
 | --- | --- |
 | `code_starter` | Define a starterfile, create a repository structure, create SQLite databases, generate source files, and orchestrate the end-to-end pipeline |
-| `code_builder` | Turn the `*.py.pseudo` placeholders into real code, refresh the shell scripts, create `# DATABASES` schemas, and archive converted placeholders under `<project>/tmp/pseudo/` |
+| `code_builder` | Turn the `*.pseudo` placeholders into real code in two phases (hand-written pseudocode, then the `status: auto_complete` functional files via `code_builder.auto_complete`), refresh the shell scripts, create the `# DATABASES` files, and archive converted placeholders under `<project>/tmp/pseudo/` |
 | `code_converter` | Convert research notes into `patch.pseudo`, build JSON assistant contracts, and convert pseudofiles |
 | `code_analyzer` | Parse/apply `#PATCHES` and create `#NEW SCRIPTS` entries, embed a patch plan in analyzer reports, and analyze a starterfile before generation |
 | `code_refractor` | Verify and perform structural path/module changes |
@@ -91,6 +91,18 @@ starterfile's `# REPOMAP` declares. The reference layout (`docs`, `scripts`,
 `ui/core/repomap_example.py` and is offered as an *editable* scaffold —
 **Insert example scaffold** on the Starter page — not applied behind the user's
 back.
+
+`# REPOMAP` lines are parsed by `shared.repomap_lines.parse_lines`, which
+accepts both dialects in the wild: the indented tree `ui.core.repomap_tree.to_text`
+writes and the drawn tree (`├──`, `└──`) pasted from a README or
+`tmp/STARTFILE.md`. Nesting comes from the **column where the entry name
+starts**, never from the raw indentation of a glyph line, and a trailing `/`
+marks a directory. `ui.core.repomap_tree` keeps two views: `parse_entries`
+(folders **and** files — the tree editor and the Starter counters) and
+`parse_text` (folders only — `ui/core/project_scanner.py`,
+`ui/core/pseudocode_model.py`, the Dashboard counter). `code_starter.blueprint_renderer`
+uses `shared.repomap_lines` directly so the skeleton and the UI agree on what a
+REPOMAP entry is.
 
 `code_starter.skeleton` (**Initialize repo** on the Starter page) creates the
 `# REPOMAP` folders, one `*.pseudo` placeholder per `# PSEUDOCODE` entry, one

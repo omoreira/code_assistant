@@ -86,8 +86,15 @@ New starterfiles have these sections:
   declared here (or requested via `--data-dir`, the
   `CODE_ASSISTANT_DATA_DIR`/`DATA_DIR` environment variable, or
   `--interactive`).
-- `# REPOMAP` describes the directory tree to seed. `NONE` infers the structure
-  from the `# PSEUDOCODE` headers.
+- `# REPOMAP` describes the tree to seed — **folders and files**. Entries are
+  written one per line, either indented or drawn with box-drawing glyphs
+  (`├──`, `└──`); both dialects parse identically (`shared.repomap_lines`), and
+  nesting is taken from the column where the entry name starts. A trailing `/`
+  marks a directory (`my.tools/` is a directory, `setup.py` is a file). `NONE`
+  infers the directories from the `# PSEUDOCODE` headers. There is **no
+  hidden default folder list**: only what `# REPOMAP` declares is created. A
+  file entry becomes a `<name>.pseudo` placeholder marked
+  `# status: auto_complete`, which the Builder's second phase fills in.
 - `# DATABASES` describes SQLite databases and tables. `NONE` means the
   repository has no databases.
 - `# PSEUDOCODE` describes source files to generate as code. `NONE` means the
@@ -126,9 +133,11 @@ The pipeline runs four stages:
    `code_analyzer`'s `pseudocode_analyzer`. It writes
    `docs/pseudocode_report.md` and a tagged copy of the starterfile under
    `tmp/`. Blocking errors stop before any code is written.
-2. **code_starter**: seeds REPOMAP directories, creates specification files,
-   builds the SQLite schema files, creates `.db` files under the data directory,
-   and converts `# PSEUDOCODE` entries with Ollama. The data directory itself is
+2. **code_starter**: seeds exactly what `# REPOMAP` declares — its folders, a
+   `*.pseudo` placeholder per `# PSEUDOCODE` entry and a `<name>.pseudo`
+   placeholder marked `# status: auto_complete` per `# REPOMAP` file — creates
+   specification files, builds the SQLite schema files, creates `.db` files
+   under the data directory, and converts `# PSEUDOCODE` entries with Ollama. The data directory itself is
    created only when its location was requested explicitly (see the `# PATHS`
    note above); otherwise `.db` creation reports a clear error and stops.
 3. **code_analyzer**: analyzes the generated code.
@@ -437,9 +446,9 @@ Full guide: [Building a hybrid VS Code with Continue](docs/building_hybrid_vscod
 
 ## 11. Launch the assistant web UI
 
-The assistant includes a Streamlit interface that wraps the Starter, Editor,
-Builder, Analyzer, and Patcher workflows in a browser UI. Launch it from the repository
-root:
+The assistant includes a Streamlit interface that wraps the Dashboard, Project
+Assistant, Starter, Editor, Builder, and Analyzer workflows in a browser UI.
+Launch it from the repository root:
 
 ```bash
 bash scripts/codeassistant_ui.sh
